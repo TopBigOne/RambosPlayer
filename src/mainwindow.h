@@ -19,6 +19,7 @@ class ExportWorker;
 class BrowseClipper;
 class MergePanel;
 class AudioMixPanel;
+class LocalRecorder;
 class QDockWidget;
 class QToolButton;
 class QLabel;
@@ -66,6 +67,10 @@ private slots:
     void onStreamStatsUpdated(int kbps, double fps); // 码率/帧率标签刷新
     void onPullStreamPanelToggled(bool checked);     // 工具菜单"拉流播放"勾选：显示/隐藏拉流控制栏
     void onPlayerOpenResult(bool ok);                // PlayerController::open() 异步探测完成回调
+    void onRecordStart();                            // 拉流"录制"按钮：创建 LocalRecorder 写临时文件
+    void onRecordPause();                            // 拉流"暂停/恢复"按钮：切换录制暂停状态
+    void onRecordStop();                             // 拉流"停止录制"按钮：弹框选择保存格式与路径
+    static bool remuxFlvToMp4(const QString& srcPath, const QString& dstPath); // FLV→MP4 容器转换
 
 private:
     void openFile(const QString& path, bool autoPlay = true);      // 打开文件并更新最近记录
@@ -121,6 +126,11 @@ private:
     QList<StreamDestination> activeDests_;         // 当前正在推流的目标列表（暂停恢复时需要阻塞标志）
     double streamAlignSec_ = 0.0;                 // 推流 seek 对齐的起始秒数，用于计算截止时长
     bool streamConnected_ = false;  // 拉流是否处于"已连接"状态（控制按钮文案与状态标签）
+    // 拉流录制状态
+    LocalRecorder* pullRecorder_  = nullptr;  // 拉流录制器（单实例，owned）
+    bool           recording_     = false;     // 是否正在录制
+    bool           recordPaused_  = false;     // 录制是否暂停
+    QString        recordTempPath_;            // 录制临时文件路径（停止时弹框选择最终保存位置）
 
     // PlayerController::open() 异步化后，onPlayerOpenResult 需要知道本次 open 的来源和参数
     bool    pendingOpenIsStream_ = false;  // true=拉流播放（onConnectStreamClicked），false=本地文件（openFile）

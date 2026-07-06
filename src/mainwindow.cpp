@@ -12,6 +12,7 @@
 #include "exportworker.h"
 #include "mergepanel.h"
 #include "audiomixpanel.h"
+#include "localrecorder.h"
 #include <QMessageBox>
 #include <QGuiApplication>
 #include <QDockWidget>
@@ -344,6 +345,10 @@ MainWindow::MainWindow(QWidget* parent)
     connect(player_, &PlayerController::statsUpdated, this, &MainWindow::onStreamStatsUpdated);
     connect(ui->actionPullStream, &QAction::toggled, this, &MainWindow::onPullStreamPanelToggled);
     connect(player_, &PlayerController::openResult, this, &MainWindow::onPlayerOpenResult);
+    // 拉流录制按钮
+    connect(ui->recordBtn,       &QPushButton::clicked, this, &MainWindow::onRecordStart);
+    connect(ui->recordPauseBtn,  &QPushButton::clicked, this, &MainWindow::onRecordPause);
+    connect(ui->recordStopBtn,   &QPushButton::clicked, this, &MainWindow::onRecordStop);
 
     rebuildRecentMenu();
 }
@@ -1477,6 +1482,8 @@ void MainWindow::onAbout() {
 // 拉流"连接/断开"按钮：未连接时按 URL 打开网络流并播放；已连接时停止播放并复位状态标签。
 void MainWindow::onConnectStreamClicked() {
     if (streamConnected_) {
+        // 断开前自动停止录制
+        if (recording_) onRecordStop();
         player_->stop();
         streamConnected_ = false;
         ui->connectStreamBtn->setText("连接");
@@ -1485,6 +1492,9 @@ void MainWindow::onConnectStreamClicked() {
         ui->bitrateLabel->setText("-- kbps");
         ui->fpsLabel->setText("-- fps");
         ui->playPauseBtn->setIcon(QIcon(":/icons/play.svg"));
+        ui->recordBtn->hide();
+        ui->recordPauseBtn->hide();
+        ui->recordStopBtn->hide();
         return;
     }
 
@@ -1526,6 +1536,214 @@ void MainWindow::onPullStreamPanelToggled(bool checked) {
     ui->streamBar->setVisible(checked);
 }
 
+// 拉流"录制"按钮：直接写入临时文件，停止录制时再弹对话框让用户选择保存路径。
+void MainWindow::onRecordStart() {
+    if (recording_ || !streamConnected_) return;
+
+    // 临时文件路径：系统临时目录 + rambos_record_随机串.flv
+    recordTempPath_ = QDir::tempPath() + "/rambos_record_" +
+                      QString::number(QDateTime::currentMSecsSinceEpoch(), 36) + ".flv";
+
+    // 从 PlayerController 获取编解码参数
+    AVCodecParameters* vpar = player_->videoCodecPar();
+    AVCodecParameters* apar = player_->audioCodecPar();
+    AVRational vtb = player_->videoStreamTimeBase();
+    AVRational atb = player_->audioStreamTimeBase();
+
+    pullRecorder_ = new LocalRecorder();
+    if (!pullRecorder_->init(recordTempPath_, vpar, vtb, apar, atb)) {
+        QMessageBox::warning(this, "录制", "录制初始化失败，请检查编码格式");
+        delete pullRecorder_;
+        pullRecorder_ = nullptr;
+        recordTempPath_.clear();
+        return;
+    }
+
+    // 注册到 DemuxThread 分叉循环（-c copy 直通）
+    player_->addLocalRecorder(pullRecorder_);
+
+    recording_ = true;
+    recordPaused_ = false;
+    ui->recordBtn->hide();
+    ui->recordPauseBtn->setText("暂停");
+    ui->recordPauseBtn->show();
+    ui->recordStopBtn->show();
+    statusBar()->show();  // 显示蓝色状态栏
+    statusBar()->showMessage("录制中...");
+    qInfo() << "MainWindow: recording started temp=" << recordTempPath_;
+}
+
+// 拉流"暂停/恢复"按钮：切换录制暂停状态。
+void MainWindow::onRecordPause() {
+    if (!recording_ || !pullRecorder_) return;
+
+    if (!recordPaused_) {
+        pullRecorder_->pause();
+        recordPaused_ = true;
+        ui->recordPauseBtn->setText("恢复");
+        statusBar()->showMessage("录制已暂停");
+        qInfo() << "MainWindow: recording paused";
+    } else {
+        pullRecorder_->resume();
+        recordPaused_ = false;
+        ui->recordPauseBtn->setText("暂停");
+        statusBar()->showMessage("录制中");
+        qInfo() << "MainWindow: recording resumed";
+    }
+}
+
+// 拉流"停止录制"按钮：完成文件写入，弹对话框让用户选择保存路径和格式（FLV/MP4）。
+void MainWindow::onRecordStop() {
+    if (!recording_ || !pullRecorder_) return;
+
+    // 先停止录制、完成文件写入
+    pullRecorder_->stop();
+    pullRecorder_->finish();
+
+    // 从 DemuxThread 移除录制器（clearRestreamPacketQueues 清除所有分叉，拉流模式下无其他目标）
+    player_->clearRestreamPacketQueues();
+
+    delete pullRecorder_;
+    pullRecorder_ = nullptr;
+    recording_ = false;
+    recordPaused_ = false;
+
+    ui->recordPauseBtn->hide();
+    ui->recordStopBtn->hide();
+    ui->recordBtn->show();
+
+    // 弹出保存对话框，支持 FLV 和 MP4 两种格式
+    QString defaultName = QString("record_%1.flv")
+        .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss"));
+    QString selectedFilter;
+    QString savePath = QFileDialog::getSaveFileName(
+        this, "保存录制文件", defaultName,
+        "FLV 文件 (*.flv);;MP4 文件 (*.mp4)", &selectedFilter);
+
+    if (savePath.isEmpty()) {
+        // 用户取消：删除临时文件
+        QFile::remove(recordTempPath_);
+        statusBar()->showMessage("录制已取消", 3000);
+        qInfo() << "MainWindow: recording discarded, temp removed=" << recordTempPath_;
+    } else {
+        bool isMp4 = selectedFilter.contains("MP4") || savePath.endsWith(".mp4", Qt::CaseInsensitive);
+        // 确保文件扩展名与选择的格式一致
+        if (isMp4 && !savePath.endsWith(".mp4", Qt::CaseInsensitive))
+            savePath += ".mp4";
+        else if (!isMp4 && !savePath.endsWith(".flv", Qt::CaseInsensitive))
+            savePath += ".flv";
+
+        if (QFile::exists(savePath)) QFile::remove(savePath);
+
+        if (isMp4) {
+            // MP4：remux 容器转换（-c copy，不重编码）
+            statusBar()->showMessage("正在转换为 MP4...");
+            qApp->processEvents();
+            if (remuxFlvToMp4(recordTempPath_, savePath)) {
+                QFile::remove(recordTempPath_);
+                statusBar()->showMessage("录制已保存: " + savePath, 5000);
+                qInfo() << "MainWindow: remuxed to mp4=" << savePath;
+            } else {
+                statusBar()->showMessage("MP4 转换失败，保留临时文件: " + recordTempPath_, 5000);
+                qWarning() << "MainWindow: remux failed, temp=" << recordTempPath_;
+            }
+        } else {
+            // FLV：直接移动临时文件
+            if (QFile::rename(recordTempPath_, savePath)) {
+                statusBar()->showMessage("录制已保存: " + savePath, 5000);
+                qInfo() << "MainWindow: recording saved=" << savePath;
+            } else if (QFile::copy(recordTempPath_, savePath)) {
+                QFile::remove(recordTempPath_);
+                statusBar()->showMessage("录制已保存: " + savePath, 5000);
+                qInfo() << "MainWindow: recording copied to=" << savePath;
+            } else {
+                statusBar()->showMessage("保存失败，临时文件: " + recordTempPath_, 5000);
+                qWarning() << "MainWindow: save failed, temp=" << recordTempPath_;
+            }
+        }
+    }
+    recordTempPath_.clear();
+    // 隐藏录制状态栏（蓝色底色由 style.qss 固定，clearMessage 无法消除）
+    statusBar()->hide();
+}
+
+// FLV → MP4 容器转换（-c copy 流复制，不重编码）。
+// 打开源 FLV，创建 MP4 输出上下文，逐包读写，最后写 moov atom。
+bool MainWindow::remuxFlvToMp4(const QString& srcPath, const QString& dstPath) {
+    AVFormatContext* inCtx  = nullptr;
+    AVFormatContext* outCtx = nullptr;
+    bool ok = false;
+
+    if (avformat_open_input(&inCtx, srcPath.toUtf8(), nullptr, nullptr) < 0) {
+        qWarning() << "remuxFlvToMp4: open input failed" << srcPath;
+        return false;
+    }
+    if (avformat_find_stream_info(inCtx, nullptr) < 0) {
+        qWarning() << "remuxFlvToMp4: find_stream_info failed";
+        goto cleanup;
+    }
+
+    if (avformat_alloc_output_context2(&outCtx, nullptr, "mp4", dstPath.toUtf8()) < 0) {
+        qWarning() << "remuxFlvToMp4: alloc output context failed";
+        goto cleanup;
+    }
+
+    // 复制所有流
+    for (unsigned i = 0; i < inCtx->nb_streams; ++i) {
+        AVStream* inStream = inCtx->streams[i];
+        AVStream* outStream = avformat_new_stream(outCtx, nullptr);
+        if (!outStream) goto cleanup;
+        if (avcodec_parameters_copy(outStream->codecpar, inStream->codecpar) < 0)
+            goto cleanup;
+        outStream->codecpar->codec_tag = 0;
+        outStream->time_base = inStream->time_base;
+    }
+
+    // 打开输出文件
+    if (!(outCtx->oformat->flags & AVFMT_NOFILE)) {
+        if (avio_open(&outCtx->pb, dstPath.toUtf8(), AVIO_FLAG_WRITE) < 0) {
+            qWarning() << "remuxFlvToMp4: avio_open failed" << dstPath;
+            goto cleanup;
+        }
+    }
+
+    if (avformat_write_header(outCtx, nullptr) < 0) {
+        qWarning() << "remuxFlvToMp4: write_header failed";
+        goto cleanup;
+    }
+
+    // 逐包读写
+    {
+        AVPacket pkt;
+        while (av_read_frame(inCtx, &pkt) >= 0) {
+            AVStream* inStream  = inCtx->streams[pkt.stream_index];
+            AVStream* outStream = outCtx->streams[pkt.stream_index];
+            pkt.pts = av_rescale_q(pkt.pts, inStream->time_base, outStream->time_base);
+            pkt.dts = av_rescale_q(pkt.dts, inStream->time_base, outStream->time_base);
+            pkt.duration = av_rescale_q(pkt.duration, inStream->time_base, outStream->time_base);
+            pkt.pos = -1;
+            int ret = av_interleaved_write_frame(outCtx, &pkt);
+            av_packet_unref(&pkt);
+            if (ret < 0) {
+                qWarning() << "remuxFlvToMp4: write frame error";
+                goto cleanup;
+            }
+        }
+    }
+
+    av_write_trailer(outCtx);
+    ok = true;
+    qInfo() << "remuxFlvToMp4: done" << srcPath << "->" << dstPath;
+
+cleanup:
+    if (outCtx) {
+        if (outCtx->pb) avio_closep(&outCtx->pb);
+        avformat_free_context(outCtx);
+    }
+    if (inCtx) avformat_close_input(&inCtx);
+    return ok;
+}
+
 // PlayerController::open() 异步探测完成回调：根据 pendingOpenIsStream_ 区分
 // 本地文件（openFile）与拉流播放（onConnectStreamClicked）两条收尾逻辑。
 void MainWindow::onPlayerOpenResult(bool ok) {
@@ -1544,6 +1762,7 @@ void MainWindow::onPlayerOpenResult(bool ok) {
         streamConnected_ = true;
         ui->connectStreamBtn->setText("断开");
         ui->streamUrlEdit->setEnabled(false);
+        ui->recordBtn->show();  // 连接成功后显示录制按钮
         return;
     }
 

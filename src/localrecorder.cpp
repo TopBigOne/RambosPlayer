@@ -32,6 +32,7 @@ bool LocalRecorder::init(const QString& path,
     videoLastWrittenDts_ = audioLastWrittenDts_ = AV_NOPTS_VALUE;
     videoFrameCount_ = audioFrameCount_ = 0;
     abort_.store(false, std::memory_order_relaxed);
+    paused_.store(false, std::memory_order_relaxed);
     stopDuration_.store(-1.0, std::memory_order_relaxed);
     path_ = path;
 
@@ -80,6 +81,28 @@ bool LocalRecorder::init(const QString& path,
 
 void LocalRecorder::stop() {
     abort_.store(true, std::memory_order_relaxed);
+}
+
+// 暂停录制：后续写入丢弃数据但不报错
+void LocalRecorder::pause() {
+    paused_.store(true, std::memory_order_relaxed);
+    qInfo() << "LocalRecorder::pause path=" << path_
+            << "vFrames=" << videoFrameCount_ << "aFrames=" << audioFrameCount_
+            << "vLastOut=" << videoLastOut_ << "aLastOut=" << audioLastOut_;
+}
+
+// 恢复录制：accumPts_ 续接到 lastOut_，重置 segBase 使下次写入时 PTS 无跳变
+void LocalRecorder::resume() {
+    videoAccumPts_ = videoLastOut_;
+    audioAccumPts_ = audioLastOut_;
+    videoSegBase_ = AV_NOPTS_VALUE;
+    audioSegBase_ = AV_NOPTS_VALUE;
+    videoLastWrittenDts_ = AV_NOPTS_VALUE;
+    audioLastWrittenDts_ = AV_NOPTS_VALUE;
+    paused_.store(false, std::memory_order_relaxed);
+    qInfo() << "LocalRecorder::resume path=" << path_
+            << "vAccum=" << videoAccumPts_ << "aAccum=" << audioAccumPts_
+            << "vLastOut=" << videoLastOut_ << "aLastOut=" << audioLastOut_;
 }
 
 // seek 后重置段基准并进入抑制期：
@@ -184,6 +207,7 @@ bool LocalRecorder::writeVideoPacket(AVPacket* pkt) {
         qInfo() << "LocalRecorder: video write blocked, abort=true frame#" << videoFrameCount_;
         return false;
     }
+    if (paused_.load(std::memory_order_relaxed)) return true;  // 暂停中：丢弃但不报错
     if (!vStream_) return false;
     return writeVideoCopy(pkt);
 }
@@ -193,6 +217,7 @@ bool LocalRecorder::writeAudioPacket(AVPacket* pkt) {
         qInfo() << "LocalRecorder: audio write blocked, abort=true frame#" << audioFrameCount_;
         return false;
     }
+    if (paused_.load(std::memory_order_relaxed)) return true;  // 暂停中：丢弃但不报错
     if (!aStream_) return false;
 
     // 抑制期：视频未找到关键帧（1e18）或音频 PTS 尚未追上视频关键帧落点时丢弃

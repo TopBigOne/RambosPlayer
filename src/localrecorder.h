@@ -20,6 +20,11 @@ public:
     bool init(const QString& path, AVCodecParameters* vpar, AVRational vtb,
               AVCodecParameters* apar, AVRational atb);
     void stop();
+    // 暂停录制：后续 writeVideoPacket/writeAudioPacket 丢弃数据但返回 true（不报错）
+    void pause();
+    // 恢复录制：清除暂停标志，重置 segBase 使 PTS 从 lastOut_ 续接
+    void resume();
+    bool isPaused() const { return paused_.load(std::memory_order_relaxed); }
     // seek 后重置段基准并进入抑制期，等首个 ≥ targetSec 的视频关键帧后再写入
     void resetPtsBase(double fromSourceSec = -1.0, double targetSec = -1.0);
     void setStopDuration(double sec);
@@ -55,6 +60,7 @@ private:
 
     // ---- 控制 ----
     std::atomic<bool>   abort_{false};
+    std::atomic<bool>   paused_{false};       // 暂停标志：true 时 write 丢弃数据
     std::atomic<double> stopDuration_{-1.0};
     int64_t  videoFrameCount_ = 0;
     int64_t  audioFrameCount_ = 0;
