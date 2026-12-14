@@ -154,7 +154,7 @@ QImage ThumbnailExtractor::frameToImage(AVFrame* frame, AVCodecContext* codecCtx
 
     QImage img(thumbWidth, thumbHeight, QImage::Format_RGB32);
     uint8_t* dstData[4]    = { img.bits(), nullptr, nullptr, nullptr };
-    int      dstLinesize[4] = { img.bytesPerLine(), 0, 0, 0 };
+    int      dstLinesize[4] = { static_cast<int>(img.bytesPerLine()), 0, 0, 0 };  // Qt 6 返回 qsizetype
 
     sws_scale(sws, frame->data, frame->linesize, 0, codecCtx->height,
               dstData, dstLinesize);

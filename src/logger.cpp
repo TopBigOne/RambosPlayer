@@ -1,4 +1,5 @@
 #include "logger.h"
+#include "qtcompat.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -14,6 +15,10 @@ Q_LOGGING_CATEGORY(lcTrace, "rambos.trace", QtDebugMsg)
 #ifdef Q_OS_WIN
 #  include <windows.h>
 #  include <dbghelp.h>
+#else
+#  include <csignal>
+#  include <execinfo.h>
+#  include <unistd.h>
 #endif
 
 // ---------- 模块级静态状态 ----------
@@ -21,7 +26,7 @@ static QMutex      s_mutex;
 static QFile       s_file;
 static QTextStream s_stream;   // 绑定到 s_file
 static bool        s_streamReady = false;
-static QString     s_logDir;   // 同时用于存放 minidump
+static QString     s_logDir;   // 日志目录（Windows 同时用于存放 minidump）
 
 // ---------- Windows 崩溃处理器 ----------
 #ifdef Q_OS_WIN
@@ -59,6 +64,76 @@ static LONG WINAPI crashHandler(EXCEPTION_POINTERS* ep)
 
     return EXCEPTION_EXECUTE_HANDLER;
 }
+#else // !Q_OS_WIN
+
+// ---------- macOS / Linux（RK3588）崩溃信号处理器 ----------
+static char s_altStack[64 * 1024];   // 备用信号栈：栈溢出导致的 SIGSEGV 也能跑处理器
+
+// 只用 async-signal-safe 的 write 输出一段 C 字符串
+static void writeStr(int fd, const char* s)
+{
+    size_t n = 0;
+    while (s[n]) ++n;
+    ssize_t r = ::write(fd, s, n);
+    (void)r;
+}
+
+// 致命信号处理：刷新日志缓冲，把信号名和调用栈写进日志文件和 stderr，再按默认行为重新触发信号
+// （进程照常以 139/134 等退出码结束，gdb / core dump 也不受影响）。
+// 和 Windows 版一样不加锁——崩溃可能发生在持锁路径上，强行加锁会死锁；接受极低概率的日志尾部撕裂。
+// 调用栈里主程序的帧形如 RambosPlayer(+0x1a2b3c)，还原到源码行：
+//   RK3588：aarch64-buildroot-linux-gnu-addr2line -Cfe build-rk3588/RambosPlayer 0x1a2b3c
+//   macOS： atos -o build-mac/RambosPlayer -l <加载地址> <地址>（macOS 的帧直接带函数名 + 偏移）
+static void crashSignalHandler(int sig)
+{
+    const char* name = "UNKNOWN";
+    switch (sig) {
+    case SIGSEGV: name = "SIGSEGV"; break;
+    case SIGABRT: name = "SIGABRT"; break;
+    case SIGBUS:  name = "SIGBUS";  break;
+    case SIGFPE:  name = "SIGFPE";  break;
+    case SIGILL:  name = "SIGILL";  break;
+    }
+
+    if (s_streamReady) {
+        s_stream.flush();
+        s_file.flush();
+    }
+
+    void* frames[64];
+    int n = backtrace(frames, 64);
+    int fds[2] = { s_streamReady ? s_file.handle() : -1, STDERR_FILENO };
+    for (int fd : fds) {
+        if (fd < 0) continue;
+        writeStr(fd, "\n*** CRASH: ");
+        writeStr(fd, name);
+        writeStr(fd, " ***\n");
+        backtrace_symbols_fd(frames, n, fd);
+    }
+
+    ::signal(sig, SIG_DFL);
+    ::raise(sig);
+}
+
+// 注册 SIGSEGV / SIGABRT / SIGBUS / SIGFPE / SIGILL 的处理器，并预先调用一次 backtrace()
+// 让 unwind 库提前加载（首次调用可能 malloc，崩溃时再加载不安全）
+static void installCrashHandler()
+{
+    stack_t ss {};
+    ss.ss_sp    = s_altStack;
+    ss.ss_size  = sizeof(s_altStack);
+    sigaltstack(&ss, nullptr);
+
+    void* warm[1];
+    backtrace(warm, 1);
+
+    struct sigaction sa {};
+    sa.sa_handler = crashSignalHandler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_ONSTACK | SA_RESETHAND;
+    for (int sig : { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL })
+        sigaction(sig, &sa, nullptr);
+}
 #endif // Q_OS_WIN
 
 // ---------- Logger 实现 ----------
@@ -68,7 +143,7 @@ void Logger::install(const QString& logDir)
 {
     QString dir = logDir;
     if (dir.isEmpty())
-        dir = QDir::currentPath() + "/logs";  // cwd 由 launch.json 设为项目根，日志不随 build/ 清除
+        dir = QDir::currentPath() + "/logs";  // cwd：Windows / Mac 在项目根（launch.json / 直接运行），板子上是 /userdata/rambos
 
     QDir().mkpath(dir);
     s_logDir = dir;
@@ -82,7 +157,7 @@ void Logger::install(const QString& logDir)
         QByteArray bom("\xEF\xBB\xBF", 3);
         s_file.write(bom);
         s_stream.setDevice(&s_file);
-        s_stream.setCodec("UTF-8");
+        qtcompat::setUtf8(s_stream);
         s_streamReady = true;
     }
 
@@ -99,6 +174,8 @@ void Logger::install(const QString& logDir)
 
 #ifdef Q_OS_WIN
     SetUnhandledExceptionFilter(crashHandler);
+#else
+    installCrashHandler();
 #endif
 
     qInfo() << "Logger started:" << logPath;

@@ -1,6 +1,7 @@
 #pragma once
 #include <QWidget>
 #include <QMediaPlayer>
+#include "qtcompat.h"
 
 QT_BEGIN_NAMESPACE
 class QLabel;
@@ -30,7 +31,7 @@ private slots:
     void onForward();
     void onPositionChanged(qint64 pos);
     void onDurationChanged(qint64 dur);
-    void onStateChanged(QMediaPlayer::State state);
+    void onStateChanged(RbPlaybackState state);
     void onSliderPressed();
     void onSliderReleased();
 

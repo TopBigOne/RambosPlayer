@@ -3,7 +3,7 @@
 #include <QList>
 #include <QBuffer>
 #include <QTime>
-#include <QAudioDeviceInfo>
+#include "qtcompat.h"
 #include <cstdint>
 
 QT_BEGIN_NAMESPACE
@@ -12,7 +12,6 @@ QT_END_NAMESPACE
 
 class PlayerController;
 class AudioMixWorker;
-class QAudioInput;
 class QMediaPlayer;
 
 // 一条音频混合区间的完整参数
@@ -82,7 +81,7 @@ private:
     Ui::AudioMixPanel* ui;
     PlayerController*  player_        = nullptr;
     AudioMixWorker*    worker_        = nullptr;
-    QAudioInput*       audioInput_    = nullptr;
+    RbAudioSource*     audioInput_    = nullptr;  // 麦克风录音（Qt 5 QAudioInput / Qt 6 QAudioSource）
     QMediaPlayer*      previewPlayer_ = nullptr;
     QTimer*            previewStopTimer_  = nullptr;  // 试播放自动停止定时器
     QTimer*            recordLevelTimer_  = nullptr;  // 100ms 刷新录音电平
@@ -103,5 +102,5 @@ private:
     int      recordLevelLogCount_ = 0;          // 电平日志打印计数（每次录音重置）
     QString  lastAudioDir_;                    // 上次"读取"选择的文件夹，下次打开定位用
     int      editingRow_         = -1;         // -1=新增模式，>=0=正在编辑第N行
-    QList<QAudioDeviceInfo> inputDevices_;     // 去重后的录音设备列表（与 recDeviceCombo 索引对应）
+    QList<RbAudioDevice> inputDevices_;        // 去重后的录音设备列表（与 recDeviceCombo 索引对应）
 };

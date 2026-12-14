@@ -6,16 +6,16 @@
 
 ## 文档
 
-- 开发计划总览：[docs/DEVPLAN.md](docs/DEVPLAN.md)（Phase 1–13）
+- 开发计划总览：[docs/plan/DEVPLAN.md](docs/plan/DEVPLAN.md)（Phase 1–13）
 - 详细 TDD 计划（Phase 1–6）：[docs/superpowers/plans/2026-04-26-rambos-player-core.md](docs/superpowers/plans/2026-04-26-rambos-player-core.md)
 - 视频剪辑器增强计划（Phase 12）：[docs/superpowers/plans/2026-05-27-phase12-video-editor.md](docs/superpowers/plans/2026-05-27-phase12-video-editor.md)
-- 架构流程图：[docs/架构流程图.html](docs/架构流程图.html)
-- 软解 vs 硬解对比：[docs/软解与硬解对比.html](docs/软解与硬解对比.html)
-- 低延迟推流方案：[docs/solutions/low-latency-streaming.md](docs/solutions/low-latency-streaming.md)（GPU 实时重编码 + mpegts.js 追帧）
-- 推流方案对比架构图：[docs/推流方案对比架构图.html](docs/推流方案对比架构图.html)（HTTP-FLV vs HTTP-MPEG-TS 管线对比）
-- 导出管线优化分析：[docs/EXPORT_OPTIMIZATION.md](docs/EXPORT_OPTIMIZATION.md)（架构、瓶颈、6 项优化策略）
-- 导出性能基准记录：[docs/EXPORT_BENCHMARK.md](docs/EXPORT_BENCHMARK.md)（各阶段实测数据，11 次测试）
-- 音频混合架构图：[docs/audio-mix-architecture.html](docs/audio-mix-architecture.html)
+- 架构流程图：[docs/diagrams/architecture/架构流程图.html](docs/diagrams/architecture/架构流程图.html)
+- 软解 vs 硬解对比：[docs/diagrams/architecture/软解与硬解对比.html](docs/diagrams/architecture/软解与硬解对比.html)
+- 低延迟推流方案：[docs/design/low-latency-streaming.md](docs/design/low-latency-streaming.md)（GPU 实时重编码 + mpegts.js 追帧）
+- 推流方案对比架构图：[docs/diagrams/streaming/推流方案对比架构图.html](docs/diagrams/streaming/推流方案对比架构图.html)（HTTP-FLV vs HTTP-MPEG-TS 管线对比）
+- 导出管线优化分析：[docs/design/EXPORT_OPTIMIZATION.md](docs/design/EXPORT_OPTIMIZATION.md)（架构、瓶颈、6 项优化策略）
+- 导出性能基准记录：[docs/design/EXPORT_BENCHMARK.md](docs/design/EXPORT_BENCHMARK.md)（各阶段实测数据，11 次测试）
+- 音频混合架构图：[docs/diagrams/architecture/audio-mix-architecture.html](docs/diagrams/architecture/audio-mix-architecture.html)
 
 ---
 
@@ -65,7 +65,7 @@
 
 | 功能 | 入口 |
 |------|------|
-| 硬件加速（Windows：D3D11VA；RK3588：RKMPP） | 菜单 → 硬件加速（重新打开文件后生效） |
+| 硬件加速（Windows：D3D11VA；RK3588：RKMPP；Mac 暂用软解） | 菜单 → 硬件加速（重新打开文件后生效） |
 | 视频滤镜（亮度/对比度/饱和度/水印） | 菜单 → 滤镜编辑器，实时预览 |
 | 推流播放内容（RTMP / SRT / HTTP-FLV） | 菜单 → 推流，支持多路同时推流；HTTP-FLV 无需外部服务器，局域网浏览器直接打开链接收看 |
 | 视频剪辑（自由剪切） | 菜单 → 剪辑 → 自由剪切（Ctrl+T），拖拽入/出点，Ctrl+E 导出 |
@@ -79,6 +79,25 @@
 ---
 
 ## 环境
+
+日常在 Mac 上原生开发运行（Qt 6），同一份代码交叉编译到 RK3588 板子（Qt 5.15）；原有的 Windows 构建（Qt 5.14）保持可用。Qt 5 / Qt 6 的差异集中在 `src/qtcompat.h`。
+
+### macOS（原生编译运行）
+
+| 项目 | 版本 / 路径 |
+|------|-------------|
+| UI 框架 | Qt 6（Homebrew：`brew install qt`） |
+| FFmpeg | 7.0.2，`scripts/macos/build_ffmpeg_mac.sh` 从 ffmpeg-rockchip 7.0 分支编到 `~/mac-deps/ffmpeg7`（VideoToolbox + x264 + OpenSSL 3 + SRT），和板子同一版本 |
+| 构建系统 | CMake preset `mac`，输出 `build-mac/` |
+
+```bash
+brew install qt x264 openssl@3 srt nasm pkg-config
+scripts/macos/build_ffmpeg_mac.sh          # 第一次，约 5～10 分钟
+cmake --preset mac && cmake --build --preset mac
+build-mac/RambosPlayer                     # 在项目根运行，日志在 ./logs/
+```
+
+### Windows
 
 | 项目 | 版本 / 路径 |
 |------|-------------|
@@ -144,7 +163,7 @@ VideoRenderer (QPainter)  ◄─── AVSync ◄─┘
 
 **直通模式**（`-c copy`，当前默认）：在解复用层直接分叉压缩包，无需解码再编码，CPU 开销极低。
 
-**低延迟模式**（计划中）：插入解码→GPU 重编码管线（`h264_nvenc`），强制小 GOP（0.5s），配合 mpegts.js 追帧，预期浏览器延迟 ≤ 600ms。详见 [低延迟推流方案](docs/solutions/low-latency-streaming.md)。
+**低延迟模式**（计划中）：插入解码→GPU 重编码管线（`h264_nvenc`），强制小 GOP（0.5s），配合 mpegts.js 追帧，预期浏览器延迟 ≤ 600ms。详见 [低延迟推流方案](docs/design/low-latency-streaming.md)。
 
 ```
 直通模式 (-c copy):
@@ -187,7 +206,7 @@ DemuxThread ──→ StreamVideoDecoder ──→ EncodeThread (h264_nvenc, GOP
 | `FilterGraph` | `src/filtergraph.h/.cpp` | FFmpeg libavfilter 封装，buffersrc → 滤镜链 → buffersink，支持在线重建 |
 | `FilterPanel` | `src/filterpanel.h/.cpp/.ui` | 滤镜调参面板（QDockWidget），亮度/对比度/饱和度/水印，参数实时生效 |
 | `MuxThread` | `src/muxthread.h/.cpp` | 消费音视频压缩包（`-c copy` 直通），`av_write_frame` 写出；支持 RTMP（FLV）和 SRT（MPEGTS），seek 后 PTS 续接保证单调递增 |
-| `ExportWorker` | `src/exportworker.h/.cpp` | 帧精确重编码导出线程（QThread）；解码源文件 → H.264 + AAC 重编码 → MP4 封装，支持单段/批量导出。CRF 17 / CQP 18 高画质，superfast 预设快速编码。详见 [导出优化分析](docs/EXPORT_OPTIMIZATION.md) |
+| `ExportWorker` | `src/exportworker.h/.cpp` | 帧精确重编码导出线程（QThread）；解码源文件 → H.264 + AAC 重编码 → MP4 封装，支持单段/批量导出。CRF 17 / CQP 18 高画质，superfast 预设快速编码。详见 [导出优化分析](docs/design/EXPORT_OPTIMIZATION.md) |
 | `HttpFlvServer` | `src/httpflvserver.h/.cpp` | 内置 HTTP-FLV 流媒体服务器；FFmpeg FLV muxer 通过自定义 avio 将数据广播给所有已连接的浏览器客户端；含音视频 PTS 对齐、关键帧门控、内嵌 flv.js 播放页 |
 | `StreamController` | `src/streamcontroller.h/.cpp` | 管理多路 MuxThread / HttpFlvServer 生命周期；向 DemuxThread 提供 restream 分叉队列入口 |
 | `AudioMixPanel` | `src/audiomixpanel.h/.cpp/.ui` | 音频混合面板（QDockWidget），支持本地音频和实时录音两种模式，区间列表 + 音量联动 Slider（srcVol+mixVol=100%），试播放（双播放器近似同步），WAV 录音写入 |
@@ -205,21 +224,26 @@ RambosPlayer/
 │   ├── tst_avsync.cpp
 │   ├── tst_demuxthread.cpp
 │   └── data/sample.mp4         # 测试用 2 秒视频（ffmpeg 生成）
-├── docs/
-│   ├── DEVPLAN.md              # 开发计划总览（Phase 1–13，含 Task 编号）
-│   ├── BUGFIX-LOG.md           # 计划外 Bug 修复记录
-│   ├── interview-claude-code-workflow.md  # Claude Code 工作流记录（需求→计划→执行全流程、架构决策与收益总结）
-│   ├── *.html                  # 架构流程图（可视化）
+├── docs/                       # 文档索引见 docs/readme.md
+│   ├── plan/                   # DEVPLAN.md 开发计划总览、BUGFIX-LOG.md 计划外 Bug 修复记录
+│   ├── design/                 # 技术方案与性能分析（低延迟推流、导出优化 / 基准）
+│   ├── retrospective/          # 问题复盘与代码评审
+│   ├── interview/              # Claude Code 工作流记录、项目技术问答
+│   ├── guide/                  # 使用指南（日志系统、推流测试）
+│   ├── diagrams/               # HTML 架构图：architecture / ui / streaming / archived（已废弃方案）
 │   └── superpowers/
 │       ├── plans/              # 逐步骤 TDD 执行计划（含完整代码）
 │       └── specs/              # 设计规格文档
-├── cmake/                      # ARM64 交叉编译工具链 + FindFFMPEG 模块
-├── build/                       # CMake 构建输出（preset: default，不纳入版本控制）
-├── build-arm64/                 # CMake 构建输出（preset: arm64，不纳入版本控制）
+├── cmake/                      # RK3588 交叉编译工具链 + FindFFMPEG 模块（Mac / RK3588 共用）
+├── scripts/
+│   ├── macos/                  # Mac 上编 FFmpeg 7.0
+│   └── rk3588/                 # RK3588：交叉编译 FFmpeg、部署 / 运行 / 测试到板子
+├── build/                       # CMake 构建输出（preset: default，Windows，不纳入版本控制）
+├── build-mac/                   # CMake 构建输出（preset: mac，不纳入版本控制）
+├── build-rk3588/                # CMake 构建输出（preset: rk3588-mac / rk3588-linux，不纳入版本控制）
 ├── logs/                        # 运行时日志（不纳入版本控制）
-├── deploy-arm64.sh              # 一键部署到 RK3588 板卡
 ├── CMakeLists.txt               # 主构建配置
-└── CMakePresets.json            # 构建预设（default: VS2017 x64；arm64: 交叉编译）
+└── CMakePresets.json            # 构建预设（default: Windows；mac: Mac 原生；rk3588-mac / rk3588-linux: 交叉编译）
 ```
 
 ---
@@ -238,6 +262,6 @@ RambosPlayer/
 
 - **解码链路（播放）**：`av_read_frame` / `avcodec_send_packet` / `sws_scale` — 数据从文件流向屏幕
 - **编码链路（推流）**：`avcodec_send_frame` / `av_interleaved_write_frame` — 解码帧直接分叉进入编码管线，推送到 RTMP 服务器或 SRT 对端；音视频双流，支持多路同时推流
-- **重编码链路（剪辑导出）**：解码 → 像素格式转换 → H.264 重编码（CRF 17 / CQP 18）+ AAC 音频重编码 → MP4 封装；帧精确裁剪，输出时长与选中区间完全一致。详见 [导出管线优化分析](docs/EXPORT_OPTIMIZATION.md)
+- **重编码链路（剪辑导出）**：解码 → 像素格式转换 → H.264 重编码（CRF 17 / CQP 18）+ AAC 音频重编码 → MP4 封装；帧精确裁剪，输出时长与选中区间完全一致。详见 [导出管线优化分析](docs/design/EXPORT_OPTIMIZATION.md)
 
 三条链路合在一起才构成完整的 FFmpeg 技能树，所以定位更接近**"多媒体处理工具箱"**而非纯播放器。

@@ -305,7 +305,7 @@ void VideoRenderer::onTimer() {
     lastRenderedPts_ = pts;
 
     uint8_t* dst[1]  = { currentFrame_.bits() };
-    int dstStride[1] = { currentFrame_.bytesPerLine() };
+    int dstStride[1] = { static_cast<int>(currentFrame_.bytesPerLine()) };  // Qt 6 返回 qsizetype
     {
         QMutexLocker lk(&frameMutex_);
         if (swsCtx_) {

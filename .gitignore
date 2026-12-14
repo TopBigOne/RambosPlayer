@@ -10,6 +10,9 @@ release/*.zip
 # RK3588 交叉编译（CMakePresets rk3588-mac / rk3588-linux）
 build-rk3588/
 
+# macOS 原生编译（CMakePresets mac）
+build-mac/
+
 # CLion
 .idea/
 cmake-build-*/

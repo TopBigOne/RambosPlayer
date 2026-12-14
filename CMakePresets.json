@@ -21,6 +21,29 @@
       }
     },
     {
+      "name": "mac",
+      "displayName": "macOS native (Qt 6 + FFmpeg 7.0)",
+      "description": "Qt 6 用 Homebrew（brew install qt），FFmpeg 用 scripts/macos/build_ffmpeg_mac.sh 编到 ~/mac-deps/ffmpeg7",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-mac",
+      "environment": {
+        "LDFLAGS": "",
+        "CPPFLAGS": "",
+        "CFLAGS": "",
+        "CXXFLAGS": ""
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_PREFIX_PATH": "/opt/homebrew/opt/qt",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
       "name": "rk3588-base",
       "hidden": true,
       "generator": "Unix Makefiles",
@@ -67,6 +90,12 @@
       "configuration": "Release"
     },
     {
+      "name": "mac",
+      "displayName": "macOS native",
+      "configurePreset": "mac",
+      "jobs": 8
+    },
+    {
       "name": "rk3588-mac",
       "displayName": "RK3588 (Mac)",
       "configurePreset": "rk3588-mac",
@@ -77,6 +106,16 @@
       "displayName": "RK3588 (Linux)",
       "configurePreset": "rk3588-linux",
       "jobs": 8
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "mac",
+      "displayName": "macOS native tests",
+      "configurePreset": "mac",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }

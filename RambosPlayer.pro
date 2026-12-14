@@ -80,6 +80,7 @@ SOURCES += \
 
 HEADERS += \
     src/framequeue.h \
+    src/qtcompat.h \
     src/timeutil.h \
     src/avsync.h \
     src/logger.h \

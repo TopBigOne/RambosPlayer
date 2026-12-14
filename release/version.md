@@ -130,7 +130,7 @@
 - `DemuxThread::probeOpen()` 静态方法：不访问 `this`，可在任意线程调用，网络流探测与 UI 线程完全解耦
 - `PlayerController::open()` 异步化：worker 线程探测 + `onProbeFinished` 回调 + `probeGeneration_` 丢弃过期结果
 - `DemuxThread::NetworkState` 状态机：Disconnected → Connecting → Connected → Reconnecting，信号链式转发到 UI
-- 新增拉流架构图 `docs/pull-streaming-arch.html`
+- 新增拉流架构图 `docs/diagrams/streaming/pull-streaming-arch.html`
 
 ### 下载
 

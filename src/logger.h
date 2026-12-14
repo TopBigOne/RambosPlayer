@@ -4,7 +4,8 @@
 #include <QLoggingCategory>
 
 // 日志模块：将所有 Qt 消息（qDebug/qWarning/qCritical/qFatal）写入带时间戳的日志文件。
-// Windows 下注册 SEH 崩溃处理器，崩溃时刷新日志并生成 minidump（.dmp）文件。
+// Windows 下注册 SEH 崩溃处理器，崩溃时刷新日志并生成 minidump（.dmp）文件；
+// macOS / Linux 下注册致命信号处理器（SIGSEGV/SIGABRT 等），崩溃时刷新日志并把调用栈写进日志文件。
 // 每次写入立即 flush，保证进程异常退出前的日志不丢失。
 
 // 全局 trace 分类：在关键路径加 qCDebug(lcTrace) << "xxx"，默认静默。

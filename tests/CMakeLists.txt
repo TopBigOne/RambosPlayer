@@ -1,4 +1,4 @@
-find_package(Qt5 REQUIRED COMPONENTS Test Core Gui)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test Core Gui)
 find_package(FFMPEG REQUIRED)
 
 function(add_qt_test name source)
@@ -8,16 +8,18 @@ function(add_qt_test name source)
         ${CMAKE_SOURCE_DIR}/src
     )
     target_link_libraries(${name} PRIVATE
-        Qt5::Test
-        Qt5::Core
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
         ${FFMPEG_LIBRARIES}
     )
+    rambos_qt_framework_headers(${name} Core Gui Test)   # Mac：让 IDE 能解析 Homebrew Qt 的头文件（见顶层 CMakeLists.txt）
     # RK3588 交叉编译：glibc 2.37 兼容 + 板子上的 rpath（见 cmake/RK3588.cmake）。
-    # 测试程序是 aarch64 的，只能推到板子上运行（ctest 在 Mac / x86 主机上跑不了）
+    # 测试程序是 aarch64 的，只能推到板子上运行（Mac 原生编译的测试则直接用 ctest 在本机跑）
     if(CMAKE_CROSSCOMPILING)
         rambos_apply_rk3588(${name})
     endif()
-    add_test(NAME ${name} COMMAND ${name})
+    # 测试里用相对路径 tests/data/xxx.mp4，所以 ctest 要在项目根目录下运行（默认是 build 目录下的 tests/）
+    add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endfunction()
 
 # Tests enabled as each task is completed:
@@ -47,8 +49,8 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tst_thumbnailextractor.cpp")
     add_qt_test(TstThumbnailExtractor tst_thumbnailextractor.cpp)
     target_sources(TstThumbnailExtractor PRIVATE ${CMAKE_SOURCE_DIR}/src/thumbnailextractor.cpp)
-    # thumbnailextractor.h 用到 QImage（Qt5::Gui）
-    target_link_libraries(TstThumbnailExtractor PRIVATE Qt5::Gui)
+    # thumbnailextractor.h 用到 QImage（Qt Gui）
+    target_link_libraries(TstThumbnailExtractor PRIVATE Qt${QT_VERSION_MAJOR}::Gui)
 endif()
 
 # Task 14 - FilterGraph
@@ -93,5 +95,5 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tst_mergeworker.cpp")
         ${CMAKE_SOURCE_DIR}/src/concatfilter.cpp
         ${CMAKE_SOURCE_DIR}/src/mergeworker.cpp
     )
-    target_link_libraries(TstMergeWorker PRIVATE Qt5::Widgets)
+    target_link_libraries(TstMergeWorker PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
 endif()

@@ -75,7 +75,7 @@ private:
     // 定时器被系统限流），需要丢弃队列中积压的旧帧直接跳到最新帧，而不是按 1x 速度
     // 把积压逐帧播完。复用 livePacingTimer_/livePacingStartPts_ 而非单独长期锚点，
     // 因为它们每帧都重新校准，不会像固定起点的锚点一样被编码帧率与 PTS timebase
-    // 间的微小偏差（参考 docs/BUGFIX-LOG.md #047）长期累积出虚假的"落后"判定。
+    // 间的微小偏差（参考 docs/plan/BUGFIX-LOG.md #047）长期累积出虚假的"落后"判定。
     static constexpr double kCatchUpBehindSec = 1.0;
 
     // 强制重连阈值：落后超过这个量级，说明积压已经远超本地队列（videoFrameQ_ 只有

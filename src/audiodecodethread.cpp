@@ -73,14 +73,8 @@ void AudioDecodeThread::setVolume(float v) { pendingVolume_.store(v); }
 // 时钟用 processedUSecs()（硬件实际播放量）而非解码位置，避免缓冲区超前导致视频跑飞。
 void AudioDecodeThread::run() {
     qInfo() << "AudioDecodeThread::run start";
-    QAudioFormat fmt;
-    fmt.setSampleRate(44100);
-    fmt.setChannelCount(2);
-    fmt.setSampleSize(16);
-    fmt.setSampleType(QAudioFormat::SignedInt);
-    fmt.setByteOrder(QAudioFormat::LittleEndian);
-    fmt.setCodec("audio/pcm");
-    sink_ = new QAudioOutput(fmt);
+    QAudioFormat fmt = qtcompat::pcmS16(44100, 2);
+    sink_ = qtcompat::createAudioSink(fmt);
     sink_->setBufferSize(16384);  // ~93ms；缓冲区过大会让时钟超前实际播放
     device_ = sink_->start();
 

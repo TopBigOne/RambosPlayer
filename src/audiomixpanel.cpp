@@ -7,8 +7,7 @@
 
 #include <QFileDialog>
 #include <QMessageBox>
-#include <QAudioInput>
-#include <QAudioDeviceInfo>
+#include "qtcompat.h"
 #include <QSet>
 #include <cmath>
 #include <QMediaPlayer>
@@ -141,11 +140,12 @@ void AudioMixPanel::refreshInputDevices()
     ui->recDeviceCombo->clear();
     inputDevices_.clear();
     QSet<QString> seen;
-    for (const auto& d : QAudioDeviceInfo::availableDevices(QAudio::AudioInput)) {
-        if (seen.contains(d.deviceName())) continue;
-        seen.insert(d.deviceName());
+    for (const auto& d : qtcompat::audioInputs()) {
+        const QString name = qtcompat::deviceName(d);
+        if (seen.contains(name)) continue;
+        seen.insert(name);
         inputDevices_.append(d);
-        ui->recDeviceCombo->addItem(d.deviceName());
+        ui->recDeviceCombo->addItem(name);
     }
     if (ui->recDeviceCombo->count() == 0)
         ui->recDeviceCombo->addItem(tr("（无可用输入设备）"));
@@ -405,8 +405,9 @@ void AudioMixPanel::onPreview()
     player_->play();
 
     previewPlayer_ = new QMediaPlayer(this);
-    connect(previewPlayer_, &QMediaPlayer::stateChanged, this,
-            [this](QMediaPlayer::State state){
+    qtcompat::setupPlayer(previewPlayer_);
+    connect(previewPlayer_, qtcompat::playerStateChangedSignal(), this,
+            [this](RbPlaybackState state){
         qInfo() << "AudioMixPanel: previewPlayer state changed to" << state;
         // setPosition() 期间 Windows MF 后端会伪发 StoppedState；
         // 必须同时确认 EndOfMedia 才代表 mp3 真正播完。
@@ -416,12 +417,12 @@ void AudioMixPanel::onPreview()
             stopPreview();
         }
     });
-    connect(previewPlayer_, QOverload<QMediaPlayer::Error>::of(&QMediaPlayer::error),
-            this, [this](QMediaPlayer::Error err){
-        qWarning() << "AudioMixPanel: previewPlayer error:" << err << previewPlayer_->errorString();
+    qtcompat::connectPlayerError(previewPlayer_, this, [this](QMediaPlayer::Error err){
+        qWarning() << "AudioMixPanel: previewPlayer error:" << err
+                   << (previewPlayer_ ? previewPlayer_->errorString() : QString());
     });
-    previewPlayer_->setMedia(QUrl::fromLocalFile(r.sourcePath));
-    previewPlayer_->setVolume(qRound(curMixVol * 100));
+    qtcompat::setPlayerSource(previewPlayer_, QUrl::fromLocalFile(r.sourcePath));
+    qtcompat::setPlayerVolume(previewPlayer_, qRound(curMixVol * 100));
     previewPlayer_->setPosition(r.audioOffsetUs / 1000LL);
     previewPlayer_->play();
     previewRegionStartUs_ = r.videoStartUs;
@@ -516,16 +517,10 @@ void AudioMixPanel::onRecStartStop()
         player_->setVolume(0.0f);   // 静音，防止麦克风反馈
         player_->play();
 
-        QAudioFormat fmt;
-        fmt.setSampleRate(44100);
-        fmt.setChannelCount(2);
-        fmt.setSampleSize(16);
-        fmt.setSampleType(QAudioFormat::SignedInt);
-        fmt.setByteOrder(QAudioFormat::LittleEndian);
-        fmt.setCodec("audio/pcm");
+        QAudioFormat fmt = qtcompat::pcmS16(44100, 2);
 
         // 根据下拉框选取设备，fallback 到默认设备
-        QAudioDeviceInfo devInfo = QAudioDeviceInfo::defaultInputDevice();
+        RbAudioDevice devInfo = qtcompat::defaultAudioInput();
         {
             int idx = ui->recDeviceCombo->currentIndex();
             if (idx >= 0 && idx < inputDevices_.size())
@@ -533,25 +528,25 @@ void AudioMixPanel::onRecStartStop()
         }
 
         if (!devInfo.isFormatSupported(fmt)) {
-            fmt = devInfo.nearestFormat(fmt);
+            fmt = qtcompat::nearestFormat(devInfo, fmt);
             qWarning() << "AudioMixPanel: 录音格式不支持，使用近似格式:"
-                       << fmt.sampleRate() << "Hz" << fmt.channelCount() << "ch" << fmt.sampleSize() << "bit";
+                       << fmt.sampleRate() << "Hz" << fmt.channelCount() << "ch" << qtcompat::sampleBits(fmt) << "bit";
             ui->recStatusLabel->setText(
                 QString("注意：设备不支持标准格式，已切换为 %1Hz %2声道 %3bit，开始录制…")
-                    .arg(fmt.sampleRate()).arg(fmt.channelCount()).arg(fmt.sampleSize()));
+                    .arg(fmt.sampleRate()).arg(fmt.channelCount()).arg(qtcompat::sampleBits(fmt)));
         }
         // 保存实际格式供电平计算使用
         recordSampleRate_ = fmt.sampleRate();
         recordChannels_   = fmt.channelCount();
-        recordSampleBits_ = fmt.sampleSize();
+        recordSampleBits_ = qtcompat::sampleBits(fmt);
 
-        audioInput_ = new QAudioInput(devInfo, fmt, this);
+        audioInput_ = qtcompat::createAudioSource(devInfo, fmt, this);
         recordBuffer_.setData(QByteArray());
         recordBuffer_.open(QIODevice::WriteOnly);
         audioInput_->start(&recordBuffer_);
 
-        qInfo() << "AudioMixPanel: 录音开始 device=" << devInfo.deviceName()
-                << "format=" << fmt.sampleRate() << "Hz" << fmt.channelCount() << "ch" << fmt.sampleSize() << "bit"
+        qInfo() << "AudioMixPanel: 录音开始 device=" << qtcompat::deviceName(devInfo)
+                << "format=" << fmt.sampleRate() << "Hz" << fmt.channelCount() << "ch" << qtcompat::sampleBits(fmt) << "bit"
                 << "audioInput state=" << audioInput_->state()
                 << "error=" << audioInput_->error();
 
@@ -742,7 +737,7 @@ void AudioMixPanel::stopPreview()
     if (previewPlayer_) {
         auto* p = previewPlayer_;
         previewPlayer_ = nullptr;       // 先置空，防止 stateChanged 回调重入
-        qInfo() << "AudioMixPanel::stopPreview previewPlayer_->stop() 前 state=" << p->state();
+        qInfo() << "AudioMixPanel::stopPreview previewPlayer_->stop() 前 state=" << qtcompat::playbackState(p);
         p->stop();
         qInfo() << "AudioMixPanel::stopPreview previewPlayer_->stop() 完成";
         p->deleteLater();

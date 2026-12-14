@@ -96,10 +96,11 @@ AudioPreviewWindow::AudioPreviewWindow(const QString& filePath, QWidget* parent)
 
     // --- 播放器 ---
     player_ = new QMediaPlayer(this);
-    player_->setMedia(QUrl::fromLocalFile(filePath));
+    qtcompat::setupPlayer(player_);
+    qtcompat::setPlayerSource(player_, QUrl::fromLocalFile(filePath));
     connect(player_, &QMediaPlayer::positionChanged, this, &AudioPreviewWindow::onPositionChanged);
     connect(player_, &QMediaPlayer::durationChanged, this, &AudioPreviewWindow::onDurationChanged);
-    connect(player_, &QMediaPlayer::stateChanged,    this, &AudioPreviewWindow::onStateChanged);
+    connect(player_, qtcompat::playerStateChangedSignal(), this, &AudioPreviewWindow::onStateChanged);
 
     // 窗口关闭时停止播放
     connect(this, &QWidget::destroyed, player_, &QMediaPlayer::stop);
@@ -114,7 +115,7 @@ AudioPreviewWindow::~AudioPreviewWindow()
 
 void AudioPreviewWindow::onPlayPause()
 {
-    if (player_->state() == QMediaPlayer::PlayingState)
+    if (qtcompat::playbackState(player_) == QMediaPlayer::PlayingState)
         player_->pause();
     else
         player_->play();
@@ -145,7 +146,7 @@ void AudioPreviewWindow::onDurationChanged(qint64 dur)
     progressSlider_->setRange(0, static_cast<int>(dur / 1000));
 }
 
-void AudioPreviewWindow::onStateChanged(QMediaPlayer::State state)
+void AudioPreviewWindow::onStateChanged(RbPlaybackState state)
 {
     if (state == QMediaPlayer::PlayingState)
         playPauseBtn_->setIcon(QIcon(":/icons/pause.svg"));
@@ -170,7 +171,7 @@ void AudioPreviewWindow::mousePressEvent(QMouseEvent* ev)
 {
     if (ev->button() == Qt::LeftButton) {
         moving_ = true;
-        moveOffset_ = ev->globalPos() - frameGeometry().topLeft();
+        moveOffset_ = qtcompat::globalPos(ev) - frameGeometry().topLeft();
         ev->accept();
     }
 }
@@ -178,7 +179,7 @@ void AudioPreviewWindow::mousePressEvent(QMouseEvent* ev)
 void AudioPreviewWindow::mouseMoveEvent(QMouseEvent* ev)
 {
     if (moving_ && (ev->buttons() & Qt::LeftButton)) {
-        move(ev->globalPos() - moveOffset_);
+        move(qtcompat::globalPos(ev) - moveOffset_);
         ev->accept();
     }
 }

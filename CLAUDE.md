@@ -4,11 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency streamer built with C++17, Qt 5 (Windows 5.14.2 / RK3588 board 5.15.8), and FFmpeg 7.x (code requires ≥ 5.1 for `AVChannelLayout`; Windows: vcpkg, RK3588: ffmpeg-rockchip 7.0 with rkmpp). It runs on two platforms: Windows desktop and the ATK-DLRK3588 board (Linux 5.10 Buildroot, cross-compiled from Mac or a Linux host). The goal is to learn audio/video sync, hardware decoding, and real-time streaming. The project implements a **dual pipeline**: local playback and HTTP-MPEG-TS push streaming (via StreamPipeline + MpegTsServer to browser mpegts.js).
+RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency streamer built with C++17, Qt 5 / Qt 6 (macOS: Qt 6 from Homebrew; RK3588 board: 5.15.8; Windows: 5.14.2), and FFmpeg 7.x (code requires ≥ 5.1 for `AVChannelLayout`; macOS: FFmpeg 7.0 built from source with VideoToolbox; RK3588: ffmpeg-rockchip 7.0 with rkmpp; Windows: vcpkg). Day-to-day development happens on macOS (native build), and the same code is cross-compiled for the ATK-DLRK3588 board (Linux 5.10 Buildroot); the original Windows build is kept working. The goal is to learn audio/video sync, hardware decoding, and real-time streaming. The project implements a **dual pipeline**: local playback and HTTP-MPEG-TS push streaming (via StreamPipeline + MpegTsServer to browser mpegts.js).
 
-- Master plan: `docs/DEVPLAN.md`
+- Master plan: `docs/plan/DEVPLAN.md`
 - Detailed TDD execution plan (Phase 1–6): `docs/superpowers/plans/2026-04-26-rambos-player-core.md`
-- Low-latency streaming design: `docs/low-latency-ts-streaming.md`
+- Low-latency streaming design: `docs/design/low-latency-streaming.md`
+- Docs index (分类目录说明): `docs/readme.md`
 
 ## Rules
 
@@ -16,12 +17,14 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 - **头文件类注释**：每个类定义前必须有简短的中文注释，说明该类的职责、驱动方式和关键行为（3–5 行）。
 - **头文件私有成员注释**：`private:` 区块中每个成员变量必须有行尾注释，说明其用途。
 - **源文件函数注释**：每个函数定义前必须有一行或多行中文注释，说明该函数的职责与关键行为（非显而易见的逻辑需说明原因）。
-- **新增源文件同步 .pro**：每次新增 `.cpp`、`.h` 或 `.ui` 文件时，必须同步更新 `RambosPlayer.pro` 的 `SOURCES`、`HEADERS` 或 `FORMS` 对应列表，保持 qmake 构建与 CMake 一致。（`.pro` 只用于 Windows qmake，RK3588 交叉编译只走 CMake，但两边的文件列表仍要一致。）
-- **平台相关代码**：Windows 专用代码用 `#ifdef Q_OS_WIN` / `_WIN32` 隔离，RK3588（Linux）专用代码用 `#ifndef _WIN32` 或 `Q_OS_LINUX`；改动后两个平台都要能编译。RK3588 上没有 D3D11VA / nvenc，硬解用 `h264_rkmpp` / `hevc_rkmpp`（输出 `AV_PIX_FMT_DRM_PRIME`），硬编用 `h264_rkmpp`。
-- **Bug 修复记录**：开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
+- **新增源文件同步 .pro**：每次新增 `.cpp`、`.h` 或 `.ui` 文件时，必须同步更新 `RambosPlayer.pro` 的 `SOURCES`、`HEADERS` 或 `FORMS` 对应列表，保持 qmake 构建与 CMake 一致。（`.pro` 只用于 Windows qmake，Mac 和 RK3588 只走 CMake，但两边的文件列表仍要一致。）
+- **Qt 5 / Qt 6 兼容**：Mac 用 Qt 6，板子 Qt 5.15、Windows Qt 5.14。Qt 5/6 有差异的 API（QtMultimedia 的音频输出 / 录音 / 设备、`QMediaPlayer`、`QTextStream::setCodec`、`QMouseEvent::globalPos` 等）一律经 `src/qtcompat.h` 的别名和函数调用，业务代码里不直接写 `#if QT_VERSION`；CMake 里写 `Qt${QT_VERSION_MAJOR}::Xxx`（Qt 5.14 不支持无版本号的 `Qt::Xxx`）。注意 Qt 6 的 `QAudioOutput` 和 Qt 5 的是两个不同的类，Qt 6 的 `QMediaPlayer` 必须先 `qtcompat::setupPlayer()` 否则没声音。
+- **平台相关代码**：Windows 专用代码用 `#ifdef Q_OS_WIN` / `_WIN32` 隔离，RK3588（Linux）专用代码用 `#ifndef _WIN32` 或 `Q_OS_LINUX`，macOS 专用用 `Q_OS_MACOS`；改动后 Mac 和 RK3588 都要编译通过（`cmake --build --preset mac` + `cmake --build --preset rk3588-mac`）。RK3588 上没有 D3D11VA / nvenc，硬解用 `h264_rkmpp` / `hevc_rkmpp`（输出 `AV_PIX_FMT_DRM_PRIME`），硬编用 `h264_rkmpp`。
+- **Bug 修复记录**：开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/plan/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
 - **崩溃排查**：程序崩溃时，**第一步必须读取日志文件**（`<exe>/logs/rambos_*.log`）定位崩溃前最后一条消息；根据日志内容缩小范围后再改代码，不得在未读日志的情况下盲目猜测原因。
+  - macOS：日志在项目根 `logs/`（从项目根运行 `build-mac/RambosPlayer` 时）；崩溃时 Logger 的信号处理器会在日志末尾写 `*** CRASH: SIGSEGV ***` 和带函数名的调用栈。
+  - RK3588：日志在板子 `/userdata/rambos/logs/`，用 `adb shell "tail -n 100 /userdata/rambos/logs/rambos_*.log"` 或 `adb pull` 读取；崩溃时日志末尾有 `*** CRASH: ... ***` 和调用栈，主程序的帧形如 `RambosPlayer(+0x2cdf0)`，用 `~/rk-toolchain/mac-bin/aarch64-buildroot-linux-gnu-addr2line -Cfe build-rk3588/RambosPlayer 0x2cdf0` 还原到源码行。退出码 139 = 段错误、134 = abort、143 = 被 kill。
   - Windows：若同目录存在 `crash_*.dmp`，提示用户用 WinDbg / Visual Studio 加载并附上 `.pdb` 查看调用栈。
-  - RK3588：日志在板子 `/userdata/rambos/logs/`，用 `adb shell "tail -n 100 /userdata/rambos/logs/rambos_*.log"` 或 `adb pull` 读取；Linux 下没有 minidump，退出码 139 = 段错误、134 = abort、143 = 被 kill。需要调用栈时用板子上的 gdb / gdbserver（`docs/LOGGING.md`「RK3588 / Linux」一节）。
 - **画 HTML/SVG 图表**：生成 SVG 时必须遵守以下规则，否则会反复报错：
   1. **不用 bash heredoc 传 Python 代码**：heredoc 遇到 SVG 特殊字符会直接报错，必须先用 Write 工具将 Python 脚本写入文件，再用 `python xxx.py` 执行。
   2. **SVG 文本节点必须转义**：`&` → `&amp;`，`<` → `&lt;`，`>` → `&gt;`，重点检查代码片段（如 `avio_closep(&pb)`）和泛型类型名（如 `FrameQueue<T>`）。
@@ -31,8 +34,8 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 - **Git commit 信息必须用中文描述**
 - **commit 时机与内容**：代码由用户自行测试验收后手动触发 commit，Claude 不主动提交。每个模块只提交一次，Claude 的职责是在用户说"提交"之前准备好所有内容：
   1. 代码 + 测试实现完成（用户自行运行测试验收）
-  2. 更新进度文档：`readme.md`、`docs/DEVPLAN.md`、`docs/superpowers/README.md`
-  3. 更新面试文档：`docs/interview-claude-code-workflow.md`（补充该模块的设计决策、TDD 案例、Q&A）
+  2. 更新进度文档：`readme.md`、`docs/plan/DEVPLAN.md`、`docs/superpowers/README.md`
+  3. 更新面试文档：`docs/interview/interview-claude-code-workflow.md`（补充该模块的设计决策、TDD 案例、Q&A）
   4. 用户确认后说"提交"，Claude 执行**一次性统一 commit**，不拆分
 
 ### 推流 Seek 规则
@@ -50,7 +53,17 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 
 ## Environment
 
-### Windows（桌面开发）
+### macOS（日常开发，原生编译运行）
+
+| Item | Value |
+|------|-------|
+| IDE | VSCode + CMake Tools 扩展（调试用 `.vscode/launch.json` 的 macOS 配置，lldb） |
+| UI | Qt 6（Homebrew：`brew install qt`，`/opt/homebrew/opt/qt`）。`/Applications/Qt Creator.app` 里的 Qt 只是 IDE 自带运行库，不能用来编译 |
+| FFmpeg | 7.0.2，`scripts/macos/build_ffmpeg_mac.sh` 用 `third_lib/ffmpeg-rockchip` 的 7.0 分支编到 `~/mac-deps/ffmpeg7`（VideoToolbox + x264 + OpenSSL 3 + SRT；x264 / openssl@3 / srt 用 Homebrew 的） |
+| Build system | CMake preset `mac`（Unix Makefiles，输出 `build-mac/`）；`~/.zshrc` 里的 `LDFLAGS` / `CPPFLAGS` 由 preset 清空 |
+| CLion | 启用 CMake Profile「macOS native (Qt 6 + FFmpeg 7.0)」，Toolchain 用 System（Bundled LLDB），运行配置 Working directory 填 `$ProjectFileDir$`。Homebrew Qt 的 `include/QtXxx/*.h` 是 `#include_next` 转发壳，CLion Nova 解析不了会把所有 Qt 类型标红；顶层 `CMakeLists.txt` 的 `rambos_qt_framework_headers()` 把 framework 的 Headers 目录排到最前面，并在 `build-mac/qt-framework-includes/` 建 `QtXxx -> QtXxx.framework/Headers` 软链接（让 `<QtCore/qmutex.h>` 也命中真头文件）来绕开它，别删 |
+
+### Windows（原桌面开发环境，保持可编译）
 
 | Item | Value |
 |------|-------|
@@ -77,8 +90,27 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 - 工具链 `bin/` 里有一堆 Buildroot 主机工具（perl 等），只能追加在 PATH 末尾。
 - Mac 的 `~/.zshrc` 设了 `LDFLAGS`（Mac 版 Qt6），工具链文件里已清掉主机的 `CFLAGS/LDFLAGS` 等环境变量。
 - `/opt/homebrew` 在 rk-dev 里只能经 `/mnt/mac/opt/homebrew` 访问，`mac-bin/rk-tool-wrapper` 会转换参数里的这个路径。
+- moc / uic / rcc 在 rk-dev 里往 Mac 目录写输出时偶尔报 `moc: Cannot create ...`（OrbStack 文件共享的竞争），`mac-bin/rk-tool-wrapper` 遇到这个报错会自动重试 3 次。
 
 ## Build & Test Commands
+
+### macOS（原生）
+
+```bash
+# 第一次：brew install qt x264 openssl@3 srt nasm pkg-config，然后编 FFmpeg 7.0（约 5～10 分钟，编好就跳过；CLEAN=1 重编）
+scripts/macos/build_ffmpeg_mac.sh
+
+# Configure + Build
+cmake --preset mac
+cmake --build --preset mac
+
+# 运行（在项目根运行，日志写到 ./logs/）
+build-mac/RambosPlayer
+
+# 单元测试（测试是 EXCLUDE_FROM_ALL，要先编；ctest 的工作目录已设为项目根）
+cmake --build build-mac --target TstFrameQueue TstAVSync TstDemuxThread TstThumbnailExtractor TstFilterGraph TstSeekRecord TstHWAccel
+QT_QPA_PLATFORM=offscreen ctest --preset mac
+```
 
 ### Windows
 

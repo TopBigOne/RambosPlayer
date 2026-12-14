@@ -1,10 +1,10 @@
 // AudioDecodeThread: 音频解码线程
 // 消费 FrameQueue<AVPacket*> 输入队列，解码后 swr_convert 重采样为 S16 Stereo 44100，
-// 通过 QAudioOutput 输出 PCM，并更新 AVSync 音频时钟。
+// 通过 RbAudioSink（Qt 5 QAudioOutput / Qt 6 QAudioSink）输出 PCM，并更新 AVSync 音频时钟。
 #pragma once
 #include <QThread>
-#include <QAudioOutput>
 #include <QAudioFormat>
+#include "qtcompat.h"
 #include <atomic>
 #include "framequeue.h"
 #include "avsync.h"
@@ -36,8 +36,8 @@ protected:
 private:
     AVCodecContext* codecCtx_ = nullptr;   // 解码器上下文
     SwrContext* swrCtx_ = nullptr;         // 重采样上下文 (→ S16 Stereo 44100)
-    QAudioOutput* sink_ = nullptr;         // Qt 音频输出设备
-    QIODevice* device_ = nullptr;          // QAudioOutput 写入设备（start() 返回值）
+    RbAudioSink* sink_ = nullptr;          // Qt 音频输出设备（Qt 5 QAudioOutput / Qt 6 QAudioSink）
+    QIODevice* device_ = nullptr;          // sink_ 的写入设备（start() 返回值）
     AVSync* sync_ = nullptr;               // 音频时钟（解码后更新 PTS）
     AVRational timeBase_{1, 1};            // 时间基，用于 PTS → 秒
     FrameQueue<AVPacket*>* inputQueue_        = nullptr; // 输入：音频包队列

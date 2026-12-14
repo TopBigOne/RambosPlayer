@@ -17,7 +17,8 @@ VideoDecodeThread::~VideoDecodeThread() {
 // 根据 codec_id 查找并打开解码器，同时以直通模式初始化 FilterGraph。
 // 若 hwEnabled 为 true：Windows 下尝试创建 D3D11VA 硬解设备并绑定到解码上下文；
 // Linux/ARM 下按 codec_id 直接选用 h264_rkmpp/hevc_rkmpp（codec-level 硬解，无需 hw_device_ctx）。
-// 硬解不可用或创建/绑定失败时静默回退到软解（qWarning 记日志）。
+// 硬解不可用或创建/绑定失败时静默回退到软解（qWarning 记日志）；
+// Linux 下 rkmpp 解码器 avcodec_open2 失败（MPP 不支持的像素格式等）也会回退软解。
 bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
     abort_.store(false, std::memory_order_relaxed);
 
@@ -60,7 +61,26 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
     }
 #endif
 
+    int openRet = avcodec_open2(codecCtx_, codec, nullptr);
+#ifndef _WIN32
+    // rkmpp 解码器能找到不代表能打开：MPP 不支持的格式（如 H.264 High 4:4:4 / yuv444p）
+    // 会在 avcodec_open2 时失败。此时销毁上下文，换回 FFmpeg 软解重新打开。
+    if (openRet < 0 && hwAccel_) {
+        qWarning() << "VideoDecodeThread:" << codec->name << "打开失败，回退软解";
+        avcodec_free_context(&codecCtx_);
+        hwAccel_ = false;
+        codec = avcodec_find_decoder(params->codec_id);
+        if (!codec) return false;
+        codecCtx_ = avcodec_alloc_context3(codec);
+        if (!codecCtx_) return false;
+        if (avcodec_parameters_to_context(codecCtx_, params) < 0) return false;
+        openRet = avcodec_open2(codecCtx_, codec, nullptr);
+    }
+#endif
+    if (openRet < 0) return false;
+
     // 初始化滤镜图为直通模式，后续由 rebuild 按需激活。
+    // 放在 avcodec_open2 之后：要等硬解是否真正可用确定下来，才知道 buffersrc 用哪种像素格式。
     // 硬解时解码输出为硬件帧（D3D11VA 为 AV_PIX_FMT_D3D11，RKMPP 为 AV_PIX_FMT_DRM_PRIME），
     // 经 av_hwframe_transfer_data 后落地为 NV12（两者通用软解输出），
     // 必须用软解格式初始化 buffersrc，否则送帧时崩溃。
@@ -69,7 +89,6 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
     filterGraph_.init(codecCtx_->width, codecCtx_->height,
                       filterFmt, timeBase_, QString{});
 
-    if (avcodec_open2(codecCtx_, codec, nullptr) < 0) return false;
     qInfo() << "VideoDecodeThread::init ok codec=" << codec->name
             << "size=" << params->width << "x" << params->height
             << "hw=" << hwAccel_;

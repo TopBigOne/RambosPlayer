@@ -12,7 +12,7 @@ private slots:
         QSignalSpy spy(&extractor, &ThumbnailExtractor::thumbnailsReady);
         QSignalSpy errSpy(&extractor, &ThumbnailExtractor::errorOccurred);
 
-        extractor.extract("data/sample.mp4", 5);
+        extractor.extract("tests/data/sample.mp4", 5);
         QVERIFY(spy.wait(5000));
         QVERIFY(errSpy.isEmpty());
 
@@ -38,7 +38,7 @@ private slots:
         ThumbnailExtractor extractor;
         QSignalSpy spy(&extractor, &ThumbnailExtractor::thumbnailsReady);
 
-        extractor.extract("data/sample.mp4", 1);
+        extractor.extract("tests/data/sample.mp4", 1);
         QVERIFY(spy.wait(5000));
 
         QList<QImage> images = spy.at(0).at(0).value<QList<QImage>>();
@@ -53,7 +53,7 @@ private slots:
         QSignalSpy spy(&extractor, &ThumbnailExtractor::thumbnailsReady);
         QSignalSpy errSpy(&extractor, &ThumbnailExtractor::errorOccurred);
 
-        extractor.extract("data/nonexistent.mp4", 3);
+        extractor.extract("tests/data/nonexistent.mp4", 3);
         QVERIFY(errSpy.wait(5000));
         QVERIFY(spy.isEmpty());
     }

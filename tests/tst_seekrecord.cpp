@@ -20,23 +20,34 @@ class TstSeekRecord : public QObject {
     Q_OBJECT
 
 private:
-    QString outPath_;
-    QString srcPath_;
+    QString outPath_;   // seek 录制输出的 FLV 文件路径（exe 目录下，测试结束删除）
+    QString srcPath_;   // 30 秒测试源视频 sample_30s.mp4 的绝对路径
 
+private slots:
+    // 必须声明为 slot，QtTest 才会在所有用例前自动调用
     void initTestCase() {
         QString exeDir = QCoreApplication::applicationDirPath();
         outPath_ = exeDir + "/test_seek.flv";
-        // exeDir = build/tests/Debug, 往上 3 级到项目根，再进 tests/data
+        // 从 exe 目录逐级向上找 tests/data/sample_30s.mp4（也认同级 data/）。
+        // 不写死层数：Windows 是 build/tests/Debug，交叉编译是 build-rk3588/tests，
+        // 板子上是 /userdata/rambos/tests（旁边有 data/ 和 /userdata/rambos/tests/data）。
         QDir d(exeDir);
-        d.cdUp(); d.cdUp(); d.cdUp();  // build/tests/Debug → build/tests → build → project root
-        srcPath_ = d.absoluteFilePath("tests/data/sample_30s.mp4");
+        for (int i = 0; i < 5; ++i) {
+            for (const char* rel : {"tests/data/sample_30s.mp4", "data/sample_30s.mp4"}) {
+                if (QFile::exists(d.absoluteFilePath(rel))) {
+                    srcPath_ = d.absoluteFilePath(rel);
+                    return;
+                }
+            }
+            if (!d.cdUp()) break;
+        }
+        srcPath_ = QDir(exeDir).absoluteFilePath("tests/data/sample_30s.mp4");  // 找不到时给出可读的路径
     }
 
     void cleanupTestCase() {
         QFile::remove(outPath_);
     }
 
-private slots:
     // 端到端测试：seek 后录制从目标附近的 IDR 开始
     void seekRecording_startsNearTarget() {
         FrameQueue<AVPacket*> vq(50), aq(200);

@@ -211,7 +211,28 @@ k     # 当前线程
 
 ### RK3588 / Linux（正点原子板子）
 
-Linux 下 Logger 只写日志文件，**没有 minidump**（`SetUnhandledExceptionFilter` / `MiniDumpWriteDump` 是 Windows 专用，`#ifdef Q_OS_WIN` 隔离）。板子上的程序由 `scripts/rk3588/run_on_board.sh` 部署在 `/userdata/rambos/`，日志在 `/userdata/rambos/logs/`。
+Linux 和 macOS 下没有 minidump（`MiniDumpWriteDump` 是 Windows 专用），Logger 改为注册**致命信号处理器**（SIGSEGV / SIGABRT / SIGBUS / SIGFPE / SIGILL，`src/logger.cpp` 的 `installCrashHandler()`）：崩溃时先刷新日志，再把信号名和调用栈（`backtrace_symbols_fd`）写到日志文件末尾和 stderr，然后按默认行为重新触发信号，所以退出码和 gdb / core dump 都不受影响。板子上的程序由 `scripts/rk3588/run_on_board.sh` 部署在 `/userdata/rambos/`，日志在 `/userdata/rambos/logs/`。
+
+崩溃时日志末尾长这样（2026-12-14 在板子上用 `kill -SEGV` 验证）：
+
+```
+*** CRASH: SIGSEGV ***
+./RambosPlayer(+0x2cdf0)[0x5557c91df0]
+linux-vdso.so.1(__kernel_rt_sigreturn+0x0)[0x7fbf6ca7b0]
+/lib/libc.so.6(poll+0xd0)[0x7fbb930298]
+...
+./RambosPlayer(main+0x148)[0x5557c91768]
+```
+
+主程序里的帧（`RambosPlayer(+偏移)`）在 Mac 上用工具链的 addr2line 还原到源码行：
+
+```bash
+~/rk-toolchain/mac-bin/aarch64-buildroot-linux-gnu-addr2line -Cfe build-rk3588/RambosPlayer 0x2cdf0
+# crashSignalHandler(int)
+# .../src/logger.cpp:59
+```
+
+macOS 原生版同理，日志在项目根 `logs/`，调用栈直接带函数名（如 `_ZL18crashSignalHandleri + 268`），用 `c++filt` 还原 C++ 名字。
 
 **1. 读日志（必须第一步）**
 

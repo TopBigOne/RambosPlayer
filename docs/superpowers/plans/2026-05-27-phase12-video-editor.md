@@ -145,7 +145,6 @@ Timeline 现有模式（入点/出点把手）保持不变，同时支持扩展�
 - 手动测试：输入 3 段，验证正常 ✅
 
 ### Stage D — 合并：同参数视频拼接（Stage D1）+ 音频混音（Stage D2）+ 异参数拼接（Stage D3）+ 音视频混流（Stage D4）
-- 参见 `docs/MERGE-PLAN.md`（已废弃，内容并入本文件）
 
 ### Stage E — MergePanel UI + MainWindow 集成
 - 拖入文件列表

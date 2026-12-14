@@ -597,3 +597,44 @@
 - **修复**：`TstDemuxThread` / `TstHWAccel` 补上 `localrecorder.cpp`（HWAccel 再补 `filtergraph.cpp`），`TstThumbnailExtractor` 链接 `Qt5::Gui`；`TstMergeWorker` 在 `audiomixer.h` 不存在时跳过并打印 CMake 警告，等重写测试。修复后 7 个测试交叉编译通过，`TstFrameQueue` / `TstAVSync` / `TstDemuxThread` 在 rk-dev 里用 qemu-aarch64 运行全部 PASS
 - **涉及文件**：`tests/CMakeLists.txt`
 - **待办**：重写 `tst_mergeworker.cpp`，对齐现在的 `MergeWorker` / `ConcatFilter` / `ConcatDemuxer` 接口
+
+---
+
+## #053 — RK3588 上 rkmpp 打开失败时不回退软解，MPP 不支持的码流直接打不开
+
+- **日期**：2026-12-14
+- **现象**：板子上跑 `TstHWAccel`，`vd.init(vp, true)` 返回 false；日志 `[h264_rkmpp] MPP doesn't support codec 'h264' with pix_fmt 'yuv444p'`。`tests/data/sample.mp4` 是 H.264 High 4:4:4（yuv444p），板子上直接用 `ffmpeg -c:v h264_rkmpp` 解这个文件也报 `Function not implemented`
+- **根因**：`VideoDecodeThread::init()` 在 Linux 下只要 `avcodec_find_decoder_by_name("h264_rkmpp")` 找得到就认定走硬解，`avcodec_open2` 失败后直接 `return false`。注释写的"失败静默回退软解"只覆盖了"找不到解码器"的情况，没覆盖"找得到但打不开"（MPP 不支持 4:4:4 等格式，要在 open 时才知道）。放到播放器里就是这类文件整个打不开
+- **修复**：`avcodec_open2` 失败且当前是 rkmpp 时，释放上下文，换 `avcodec_find_decoder` 软解重新打开；`filterGraph_.init` 挪到 open 之后，等硬解是否真正可用确定了再选 buffersrc 的像素格式（硬解 NV12 / 软解 codec pix_fmt）。修复后板子上 `TstHWAccel` 3/3 PASS，日志可见"h264_rkmpp 打开失败，回退软解"
+- **涉及文件**：`src/videodecodethread.cpp`
+
+---
+
+## #054 — TstSeekRecord 的 initTestCase 写在 private: 下，从未被调用
+
+- **日期**：2026-12-14
+- **现象**：`TstSeekRecord::seekRecording_startsNearTarget()` 报 `QFile::exists(srcPath_)` 为 false，打印的源路径是空字符串
+- **根因**：`initTestCase()` / `cleanupTestCase()` 声明在 `private:` 区而不是 `private slots:`，QtTest 只会调用 slot，所以源路径从来没被赋值，这个用例在任何平台都没真正跑起来过。另外路径写死"exe 目录往上 3 级"，只适用于 Windows 的 `build/tests/Debug`
+- **修复**：两个函数移到 `private slots:`；源文件改成从 exe 目录逐级向上找 `tests/data/sample_30s.mp4`（或同级 `data/`），Windows / 交叉编译目录 / 板子 `/userdata/rambos/tests` 都能找到
+- **涉及文件**：`tests/tst_seekrecord.cpp`
+- **待办**：用例真正跑起来后断言失败：`No jump detected in recording`。测试要求录制文件 PTS 在 seek 后跳过 10 s，但 `LocalRecorder` 的设计是 seek 后累积偏移、保持 PTS 连续（见 `localrecorder.h` 类注释），测试预期与现行设计矛盾，需要改断言
+
+---
+
+## #055 — 单元测试依赖运行目录：ctest 下找不到 tests/data，缩略图测试路径和其他测试不一致
+
+- **日期**：2026-12-14
+- **现象**：Mac 原生编译后用 `ctest` 跑测试，`TstDemuxThread`、`TstHWAccel` 报 `dt.open("tests/data/sample.mp4")` 返回 false，`TstThumbnailExtractor` 等不到 `thumbnailsReady` 信号（`spy.wait(5000)` 超时）
+- **根因**：测试用相对路径打开测试视频，结果取决于从哪个目录运行。ctest 默认的工作目录是构建目录下的 `tests/`，那里没有 `tests/data`。另外 `tst_thumbnailextractor.cpp` 写的是 `data/sample.mp4`，其他测试都是 `tests/data/...`；板子上能过只是因为 `run_on_board.sh` 在 `/userdata/rambos` 建了一个 `data -> tests/data` 软链接
+- **修复**：`tests/CMakeLists.txt` 的 `add_test` 加 `WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}`，ctest 统一在项目根运行；`tst_thumbnailextractor.cpp` 的路径改成 `tests/data/...`，和其他测试一致（板子上从 `/userdata/rambos` 运行同样能找到）。修复后 Mac 上 7 个测试 6 个通过（剩下的 `TstSeekRecord` 见 #054 待办），板子上结果不变
+- **涉及文件**：`tests/CMakeLists.txt`、`tests/tst_thumbnailextractor.cpp`
+
+---
+
+## #056 — CLion 里 Qt 类型全部标红（Homebrew Qt 6 的 framework 头文件）
+
+- **日期**：2026-12-14
+- **现象**：Mac 上用 CLion 打开项目，`qtcompat.h`、`logger.h`、`logger.cpp` 等文件里 `QString`、`QMutex`、`QAudioSink` 全部标红（`Cannot resolve symbol 'QMutex'`），Invalidate Caches、Reset Cache and Reload Project 都没用；命令行和 CLion 里编译、运行都正常
+- **根因**：Homebrew 的 Qt 6 是 framework 形式，`include/QtCore/qmutex.h` 只是一层 `#include_next` 转发壳；framework 里的 `QMutex` 又写成 `#include <QtCore/qmutex.h>`。clang 靠 `-F` framework 搜索能找到真正的头文件，CLion 的 Nova 引擎既不认 framework 搜索也解析不了 `include_next`。只把 `QtXxx.framework/Headers` 加进 include 路径只解决了 `<QMutex>`，`<QtCore/qmutex.h>` 还是落到转发壳上
+- **修复**：顶层 `CMakeLists.txt` 新增 `rambos_qt_framework_headers()`（仅 Mac + Qt 6 生效）：把各模块 framework 的 Headers 目录排到 include 路径最前面，并在构建目录建 `qt-framework-includes/QtXxx -> QtXxx.framework/Headers` 软链接加进 include 路径，`<QtCore/qmutex.h>` 也直接命中真头文件。主程序和测试 target 都调用。修复后 CLion 不再标红；Mac 编译、测试结果不变，RK3588（Qt 5.15.8）不受影响
+- **涉及文件**：`CMakeLists.txt`、`tests/CMakeLists.txt`

@@ -4,7 +4,7 @@
 
 ## Project Overview
 
-RambosPlayer 是一个基于 C++17、Qt 5（Windows 5.14.2 / RK3588 板子 5.15.8）和 FFmpeg 7.x（代码要求 ≥ 5.1）的多线程多媒体处理工具箱，运行在 Windows 桌面和正点原子 RK3588 板子上。项目目标是覆盖 FFmpeg 全链路实战，包括播放、硬件解码、滤镜、推流、本地录制和无损剪辑。
+RambosPlayer 是一个基于 C++17、Qt 5 / Qt 6（Mac Qt 6 / RK3588 板子 5.15.8 / Windows 5.14.2）和 FFmpeg 7.x（代码要求 ≥ 5.1）的多线程多媒体处理工具箱。日常在 Mac 上原生开发运行，同一份代码交叉编译到正点原子 RK3588 板子上运行，原有的 Windows 构建保持可用。项目目标是覆盖 FFmpeg 全链路实战，包括播放、硬件解码、滤镜、推流、本地录制和无损剪辑。
 
 当前仓库已有完整源码、测试、文档和打包脚本，不是空项目。项目历史上使用 Claude Code 开发，`CLAUDE.md` 中的规则仍有参考价值，但其中“no source code exists yet / all phases pending”的项目状态已过期。
 
@@ -12,14 +12,22 @@ RambosPlayer 是一个基于 C++17、Qt 5（Windows 5.14.2 / RK3588 板子 5.15.
 
 - `readme.md`：项目功能、架构、环境和使用说明。
 - `CLAUDE.md`：历史开发约定和 Claude Code 工作流说明。
-- `docs/DEVPLAN.md`：阶段计划与任务状态。
-- `docs/BUGFIX-LOG.md`：计划外 bug 修复记录。
+- `docs/plan/DEVPLAN.md`：阶段计划与任务状态。
+- `docs/plan/BUGFIX-LOG.md`：计划外 bug 修复记录。
 - `docs/superpowers/README.md`：TDD / Superpowers 相关计划索引。
-- `docs/interview-claude-code-workflow.md`：开发过程、架构决策和面试说明。
+- `docs/interview/interview-claude-code-workflow.md`：开发过程、架构决策和面试说明。
 
 ## Build And Test
 
-项目有两个目标平台：Windows 桌面，以及正点原子 ATK-DLRK3588 板子（RK3588，Linux 5.10 Buildroot，在 Mac 或 x86_64 Linux 主机上交叉编译）。
+项目有三个构建环境：Mac 原生（日常开发，Qt 6）、正点原子 ATK-DLRK3588 板子（RK3588，Linux 5.10 Buildroot，Qt 5.15，在 Mac 或 x86_64 Linux 主机上交叉编译），以及原有的 Windows 桌面（Qt 5.14）。Qt 5 / Qt 6 的 API 差异统一放在 `src/qtcompat.h`，CMake 里写 `Qt${QT_VERSION_MAJOR}::Xxx`。
+
+### macOS 原生（Qt 6）
+
+- 依赖：`brew install qt x264 openssl@3 srt nasm pkg-config`
+- 编 FFmpeg 7.0（第一次）：`scripts/macos/build_ffmpeg_mac.sh`，输出 `~/mac-deps/ffmpeg7`
+- Configure / Build：`cmake --preset mac && cmake --build --preset mac`，输出 `build-mac/`
+- 运行：在项目根执行 `build-mac/RambosPlayer`（日志写到 `./logs/`）
+- 单元测试：先 `cmake --build build-mac --target <TstXxx ...>`，再 `QT_QPA_PLATFORM=offscreen ctest --preset mac`
 
 ### Windows（VSCode + CMake Tools）
 
@@ -69,10 +77,10 @@ RambosPlayer 是一个基于 C++17、Qt 5（Windows 5.14.2 / RK3588 板子 5.15.
 
 ## Bug And Crash Rules
 
-- 开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
+- 开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/plan/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
 - 程序崩溃时，第一步读取 `<exe>/logs/rambos_*.log`，根据崩溃前最后一条日志缩小范围。
 - Windows：如果同目录存在 `crash_*.dmp`，提示用户用 WinDbg 或 Visual Studio 加载，并匹配 `.pdb` 查看调用栈。
-- RK3588：日志在板子 `/userdata/rambos/logs/`（`adb shell` / `adb pull` 读取），Linux 下没有 minidump；退出码 139 段错误、134 abort、143 被 kill；调用栈用 gdb / gdbserver，见 `docs/LOGGING.md`。
+- macOS / RK3588：Logger 注册了致命信号处理器，崩溃时日志末尾有 `*** CRASH: SIGSEGV ***` 和调用栈。RK3588 日志在板子 `/userdata/rambos/logs/`（`adb shell` / `adb pull` 读取），主程序帧形如 `RambosPlayer(+0x2cdf0)`，用工具链的 `addr2line -Cfe build-rk3588/RambosPlayer 0x2cdf0` 还原；退出码 139 段错误、134 abort、143 被 kill。见 `docs/guide/LOGGING.md`。
 - 不要在未读日志的情况下直接猜测崩溃原因并改代码。
 
 ## Diagram Rules

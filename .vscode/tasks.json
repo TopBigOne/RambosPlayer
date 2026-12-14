@@ -19,13 +19,34 @@
                 "problemMatcher": "$msCompile"
             },
             "osx": {
-                "command": "cmake --preset rk3588-mac && cmake --build --preset rk3588-mac",
+                "command": "cmake --preset mac && cmake --build --preset mac",
                 "problemMatcher": "$gcc"
             },
             "linux": {
                 "command": "cmake --preset rk3588-linux && cmake --build --preset rk3588-linux",
                 "problemMatcher": "$gcc"
             }
+        },
+        {
+            "label": "macOS: Run all tests",
+            "detail": "Mac 原生编译全部单元测试并用 ctest 运行（preset mac）",
+            "type": "shell",
+            "command": "cmake --build build-mac --target TstFrameQueue TstAVSync TstDemuxThread TstThumbnailExtractor TstFilterGraph TstSeekRecord TstHWAccel && QT_QPA_PLATFORM=offscreen ctest --preset mac",
+            "problemMatcher": "$gcc",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "RK3588: Build",
+            "detail": "交叉编译 RK3588 版（preset rk3588-mac / rk3588-linux）",
+            "type": "shell",
+            "command": "cmake --preset rk3588-mac && cmake --build --preset rk3588-mac",
+            "linux": {
+                "command": "cmake --preset rk3588-linux && cmake --build --preset rk3588-linux"
+            },
+            "problemMatcher": "$gcc"
         },
         {
             "label": "RK3588: Run on board",
