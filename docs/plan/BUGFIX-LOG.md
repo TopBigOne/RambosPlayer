@@ -638,3 +638,66 @@
 - **根因**：Homebrew 的 Qt 6 是 framework 形式，`include/QtCore/qmutex.h` 只是一层 `#include_next` 转发壳；framework 里的 `QMutex` 又写成 `#include <QtCore/qmutex.h>`。clang 靠 `-F` framework 搜索能找到真正的头文件，CLion 的 Nova 引擎既不认 framework 搜索也解析不了 `include_next`。只把 `QtXxx.framework/Headers` 加进 include 路径只解决了 `<QMutex>`，`<QtCore/qmutex.h>` 还是落到转发壳上
 - **修复**：顶层 `CMakeLists.txt` 新增 `rambos_qt_framework_headers()`（仅 Mac + Qt 6 生效）：把各模块 framework 的 Headers 目录排到 include 路径最前面，并在构建目录建 `qt-framework-includes/QtXxx -> QtXxx.framework/Headers` 软链接加进 include 路径，`<QtCore/qmutex.h>` 也直接命中真头文件。主程序和测试 target 都调用。修复后 CLion 不再标红；Mac 编译、测试结果不变，RK3588（Qt 5.15.8）不受影响
 - **涉及文件**：`CMakeLists.txt`、`tests/CMakeLists.txt`
+
+---
+
+## #057 — 本地 8K HEVC 10-bit 无音轨文件越播越落后，并被当成直播流"重连"
+
+- **日期**：2026-12-14
+- **现象**：Mac 上播放 8K 60fps HEVC Main 10、无音轨的本地文件，画面越播越慢；日志出现 `VideoRenderer: long-term drift, behind live by 5.01 s ... requesting stream reconnect`，随后 `DemuxThread: reconnect succeeded` 把本地文件重新打开了一次。控制台还有 `[swscaler] No accelerated colorspace conversion found from yuv420p to bgra`
+- **根因**：三处叠加
+  1. `VideoDecodeThread::init()` 没有设置 `thread_count`，FFmpeg 默认单线程解码。实测这个文件单线程每秒约 24 帧，按 CPU 核数开多线程能到约 90 帧（M4：4 性能核 + 6 能效核，4 线程以后增速明显放缓）
+  2. 解码输出的 `yuv420p10le` 帧原样交给 `VideoRenderer`，在 GUI 线程上 `sws_scale` 直接转 RGB32。10-bit 没有加速路径，8K 每帧约 42ms，GUI 线程最多渲约 20fps；先转 8-bit YUV420P 再转 RGB 每帧只要约 8ms
+  3. 无音轨时 `VideoRenderer` 一律走"纯视频直播"节拍逻辑（#048–#051），落后 5 秒就发 `fellBehindLive`；`PlayerController` 不区分本地文件，直接 `forceLiveResync()`，本地文件重连会从头重新打开（MainWindow 回到前台时的重连早就只对网络流做，这条路径漏了同样的判断）
+- **修复**：
+  1. 软解多线程：本地文件 `thread_count=0`（按核数自动），frame + slice；网络流（`setLowDelay(true)`）只开 2 个线程，frame 多线程每多一个线程多一帧延迟，2 个线程只多 1 帧（30fps 约 33ms）
+  2. `VideoDecodeThread::toRenderFormat()`：非 YUV420P / NV12 的帧在解码线程先转成 YUV420P 再交给渲染器（渲染器最终输出就是 8-bit RGB，不损失显示画质）
+  3. `PlayerController::onRendererFellBehindLive()` 只对网络流重连；`VideoRenderer` 长期漂移报警后重新锚定检测窗口，同一段落后每个窗口最多报一次（原来本地文件跟不上时每帧报一次）
+  - 修复后前台连续播放约 17 秒丢帧率 < 3%，时钟与挂钟一致。窗口最小化后仍会大量丢帧（疑似 macOS App Nap 降低后台线程优先级，待处理）
+- **涉及文件**：`src/player/videodecodethread.h/.cpp`、`src/player/playercontroller.cpp`、`src/player/videorenderer.cpp`
+
+---
+
+## #058 — seek 后画面变成灰色花屏（HEVC "Could not find ref with POC"）
+
+- **日期**：2026-12-14
+- **现象**：播放 8K HEVC 文件时拖动进度条，seek 后画面变成灰色、带隐约轮廓的花屏；控制台报 `[hevc] Could not find ref with POC 0`
+- **根因**：seek 时"清空解码器"和"送入新位置的包"不在同一条时序上。`PlayerController::seek()` 在 GUI 线程给 `VideoDecodeThread` 设 `flush_` 标志，DemuxThread 收到 seek 后约 1ms 内就把新位置的关键帧放进包队列；解码线程只在每轮循环开头检查标志，可能先把新关键帧送进解码器、再处理标志把它一起清掉，后续帧找不到参考帧，HEVC 解码器用灰帧顶替。另外 `seek()` 先通知 DemuxThread 再排空包队列，也可能把刚放入的新关键帧当旧包删掉。这个竞态以前就存在（偶尔一行 `POC 3`），#057 开了 frame 多线程后解码器里同时压着约 10 个包，一次 flush 丢得更多，变得明显
+- **修复**：改为队列内记号。`DemuxThread::handleSeek()` 清空旧包后先往视频包队列放一个 `nullptr` 记号，再放新位置的包；`VideoDecodeThread::run()` 取到 `nullptr` 就 `avcodec_flush_buffers` 并清空输出队列，队列先进先出，保证清空一定在新关键帧送入之前。`PlayerController::seek()` 改为先排空包队列再通知 DemuxThread，并且不再调用 `videoDec_.flush()`（跨线程标志只保留给网络流重连）。修复后 344 次快速拖动只剩 2 次 `Could not find ref`（原因待查，可能与片源结构有关），未再出现持续灰屏
+- **涉及文件**：`src/player/demuxthread.cpp`、`src/player/videodecodethread.h/.cpp`、`src/player/playercontroller.cpp`
+
+---
+
+## #059 — 无音轨的本地文件 seek 后画面卡住不再播放，进度条也不动
+
+- **日期**：2026-12-14
+- **现象**：播放没有音轨的本地视频，seek 之后画面停在 seek 后的第一帧，不再继续播放；seek 之前进度条也一直不动
+- **根因**：主时钟由 `AudioDecodeThread` 推进。没有音轨时时钟一直是 -1，`VideoRenderer` 走纯视频节拍分支所以能播，但 `updatePosition()` 在时钟为负时不发位置，进度条不动；seek 时 `PlayerController::seek()` 把时钟设成目标值，之后再没人推进，渲染器按"等时钟走到下一帧"等待，永远等不到
+- **修复**：`AVSync` 新增外部时钟模式（`enableExternalClock` / `disableExternalClock` / `setPaused`）：时钟 = 基准 PTS + 播放后经过的挂钟时间，暂停冻结，seek（`setAudioClock`）重设基准。`PlayerController::onProbeFinished()` 对"无音轨 + 本地文件"启用外部时钟（从视频流 start_time 开始），play / pause / stop 控制走停；无音轨的网络流保持原来的直播节拍逻辑。先在 `TstAVSync` 写了 6 个外部时钟用例（实现前编译失败），实现后 13 个全部通过
+- **追加修复（时间标签越过总时长）**：外部时钟启用后，播完文件时钟仍按挂钟往前走，进度条后面的时间一直累加（02:12 / 00:29）。外部时钟没有"流结束"的概念，而播完后 `PlayerController` 仍处于 playing 状态，没有人让时钟停下。`enableExternalClock(startPts, endPts)` 增加终点参数，时钟读数夹在 `endPts`（= start_time + 文件时长）以内；从终点往回 seek 后时钟重新走动。新增 `stopsAtEnd` / `seekBackFromEndRunsAgain` 两个用例（实现前编译失败），TstAVSync 15 个全部通过
+- **涉及文件**：`src/player/avsync.h/.cpp`、`src/player/playercontroller.cpp`、`tests/tst_avsync.cpp`
+
+## #060 — 无音轨 8K 文件播放时画面始终落后时钟约 0.4s，频繁成批丢帧
+
+- **日期**：2026-12-14
+- **现象**：播放 8K HEVC 60fps 无音轨文件，日志里每次恢复出帧都是 `diff≈-0.33~-0.40`，隔几秒就成批丢帧（72 / 229 / 229 / 35 帧）
+- **根因**：#059 的外部时钟在 `play()` 时立刻开始走，而 8K 首帧要 327ms 才解出来，画面从第一帧起就落后 0.33s；本机软解 8K60 已到上限，追不回来，始终贴着渲染器 0.4s 的丢帧线，稍有波动就成批丢帧。seek 后同理（时钟从目标位置立刻走，关键帧解码期间画面落后）
+- **修复**：`AVSync` 外部时钟开启和每次 seek 后停在基准值等首帧（`waitingForFrame()`），`VideoRenderer` 显示出第一帧时调用 `framePresented(pts)`，以该帧 PTS 为基准开始走时；等首帧期间超前的帧直接显示（时钟不走，暂存会永远等不到）。先在 `TstAVSync` 写了 6 个用例并把已有外部时钟用例改为"首帧显示后才走"（实现前编译失败），实现后 21 个全部通过
+- **追加修复（旧帧被当成首帧）**：最初用"超前 0.5s 以上算旧帧"识别 seek 前残留帧，实测小幅往回 seek（6.04 → 5.75）时旧帧 pts=5.95 只超前 0.2s，被当成首帧，时钟从 5.95 起走，新帧一出来就落后 0.45s 被丢。改成按 seek 记号识别：`VideoDecodeThread` 处理 flush 记号时先清空输出队列、再把 `seekMarkers_` 计数加一（release）；`PlayerController::seek()` 在通知 demux 之前调 `VideoRenderer::awaitSeekMarker()` 记下要等的计数；渲染器每次**取帧之前**读计数，没到就把取到的帧当旧帧丢掉（先取帧后读计数会把两步之间的旧帧误判成新帧）。记号 2 秒没来就放弃丢帧，避免记号没放进队列时一直黑屏
+- **涉及文件**：`src/player/avsync.h/.cpp`、`src/player/videorenderer.h/.cpp`、`src/player/videodecodethread.h/.cpp`、`src/player/playercontroller.cpp`、`tests/tst_avsync.cpp`
+
+## #061 — 拖动进度条一次触发几十次 seek
+
+- **日期**：2026-12-14
+- **现象**：日志里一次拖动进度条，0.45 秒内出现 34 条 `PlayerController::seek`，目标值逐步递增
+- **根因**：`QSlider::sliderMoved` 在拖动中每移动一点就发一次（随鼠标事件约 8ms 一次），而它直接连到了 seek，每次都要清空队列、demux 重新定位、解码器从关键帧重解，8K 下开销很大，只有最后一次有用
+- **修复**：拖动中（`onSeekSliderMoved`）只把时间标签改成滑块位置做预览；松手（`onSeekSliderReleased`）时拖动过才 seek 一次；点击轨道跳转仍立即 seek 一次。拖动期间 `onPositionChanged` 不覆盖时间标签
+- **涉及文件**：`src/app/mainwindow.h/.cpp`
+
+## #062 — 本地文件播完后再 seek，画面停住不播
+
+- **日期**：2026-12-14
+- **现象**：本地文件播到结尾后拖动进度条，时间标签跳到新位置，画面停住不动；日志里只有 `PlayerController::seek`，没有 `DemuxThread::handleSeek`，2 秒后渲染器报 `seek marker not processed`
+- **根因**：本地文件 `av_read_frame` 返回 EOF 后 `DemuxThread::run()` 直接 `break`，线程退出。`DemuxThread::seek()` 只把目标写进原子变量等循环顶部的 `handleSeek()` 取，线程不在了就永远没人处理。`play()` 虽然会 `demux_.start()`，但播完后 `playing_` 仍为 true，进不去
+- **修复**：`PlayerController::seek()` 通知 demux 后调 `restartDemuxIfFinished()`：线程已结束就重新 `start()`，`run()` 第一轮就处理 seek（解码线程不会因 EOF 退出，不用重启）。`seek()` 时线程还没退出、但已过了最后一次 `handleSeek()` 的情况，由 `onDemuxFinished()` 检查 `hasPendingSeek()` 补一次重启；500ms 后发 `playbackFinished` 前若线程又在跑就不发
+- **涉及文件**：`src/player/demuxthread.h`、`src/player/playercontroller.h/.cpp`

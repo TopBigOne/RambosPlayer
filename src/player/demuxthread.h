@@ -75,6 +75,7 @@ public:
 
     int64_t duration()       const { return duration_; }   // 微秒
     bool isNetwork()         const { return isNetwork_; }  // 是否为网络流（rtmp/rtsp/http/srt）
+    bool hasPendingSeek()    const { return seekTarget_.load(std::memory_order_relaxed) >= 0.0; } // 有没处理的 seek 请求
     int videoStreamIdx()     const { return videoIdx_; }
     int audioStreamIdx()     const { return audioIdx_; }
     // 仅在 open() 成功后到析构前有效；调用方不得释放。

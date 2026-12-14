@@ -119,6 +119,15 @@ void VideoRenderer::flushPendingFrame() {
     driftAnchorPts_ = -1.0;
 }
 
+// seek 时由 PlayerController 调用：记下"解码线程要再处理一个记号"，在那之前取到的帧都是旧帧（#060）。
+// 必须在 DemuxThread 放记号之前调用，否则计数可能已经加过，会把新帧当旧帧
+void VideoRenderer::awaitSeekMarker() {
+    if (!seekMarkers_) return;
+    awaitMarker_ = seekMarkers_->load(std::memory_order_acquire) + 1;
+    awaitMarkerTimer_.start();
+    staleDropCount_ = 0;
+}
+
 void VideoRenderer::stopRendering()  {
     timer_->stop();
     stopWatchdog();
@@ -135,6 +144,22 @@ void VideoRenderer::onTimer() {
     // 心跳：不管本次有没有帧可渲染，只要 onTimer 被调度到就更新，供 watchdog 线程判断
     // GUI 线程的 1ms 定时器是否还在正常工作（而不是"队列恰好空了"这种正常情况）。
     lastOnTimerEpochMs_.store(QDateTime::currentMSecsSinceEpoch(), std::memory_order_relaxed);
+
+    // seek 后还没等到解码线程处理 flush 记号：这次取到的帧是旧位置的，丢掉（#060）。
+    // 计数必须在取帧之前读：解码线程先清空输出队列再加计数，读到新计数说明队列里只剩新帧；
+    // 反过来先取帧再读计数，取帧和加计数之间的旧帧会被误认成新帧
+    bool beforeSeekMarker = false;
+    if (awaitMarker_ > 0) {
+        if (seekMarkers_->load(std::memory_order_acquire) >= awaitMarker_) {
+            awaitMarker_ = 0;
+        } else if (awaitMarkerTimer_.elapsed() > kAwaitMarkerTimeoutMs) {
+            qWarning() << "VideoRenderer: seek marker not processed after" << kAwaitMarkerTimeoutMs
+                       << "ms, stop discarding frames";
+            awaitMarker_ = 0;
+        } else {
+            beforeSeekMarker = true;
+        }
+    }
 
     AVFrame* frame = pendingFrame_;
     pendingFrame_ = nullptr;
@@ -153,6 +178,14 @@ void VideoRenderer::onTimer() {
 
     double pts = (frame->pts != AV_NOPTS_VALUE)
                  ? frame->pts * av_q2d(timeBase_) : 0.0;
+
+    if (beforeSeekMarker) {
+        if (++staleDropCount_ == 1)
+            qInfo() << "VideoRenderer: drop frame decoded before seek, pts=" << pts;
+        av_frame_free(&frame);
+        return;
+    }
+
     double audioClock = sync_ ? sync_->audioClock() : -1.0;
     double diff = (audioClock >= 0.0) ? pts - audioClock : 0.0;
 
@@ -180,9 +213,14 @@ void VideoRenderer::onTimer() {
         return;
     }
 
+    // 外部时钟（无音轨本地文件）开启 / seek 后停在基准值等首帧（#060）：时钟不走，
+    // 超前的帧暂存起来永远等不到，所以超前的首帧也直接显示。
+    // seek 前位置残留的旧帧已在上面按 seek 记号丢掉，这里拿到的一定是新位置的帧
+    const bool waitingFirstFrame = sync_ && sync_->waitingForFrame();
+
     // 视频超前：暂存等下次 timer 再检查。
     // 若已有暂存帧，保留更接近时钟的一帧；另一帧释放。
-    if (audioClock >= 0.0 && diff > 0.0) {
+    if (audioClock >= 0.0 && diff > 0.0 && !waitingFirstFrame) {
         if (pendingFrame_) {
             double pPts = (pendingFrame_->pts != AV_NOPTS_VALUE)
                           ? pendingFrame_->pts * av_q2d(timeBase_) : 0.0;
@@ -268,6 +306,11 @@ void VideoRenderer::onTimer() {
                                    << (driftAnchorTimer_.elapsed() / 1000.0)
                                    << "s window, requesting stream reconnect";
                         emit fellBehindLive(longTermBehindSec);
+                        // 重新开一个检测窗口：本地文件（PlayerController 不重连）解码/渲染持续跟不上时，
+                        // 下一帧会走到上面"已追平"分支把 reconnectRequested_ 清零，不重新锚定的话
+                        // 每渲染一帧都会再报一次（#057），这里让同一段落后每个窗口最多报一次
+                        driftAnchorTimer_.start();
+                        driftAnchorPts_ = pts;
                     }
                 }
             }
@@ -296,6 +339,12 @@ void VideoRenderer::onTimer() {
         qInfo() << "VideoRenderer: render frame pts=" << pts
                 << "clock=" << audioClock << "diff=" << diff
                 << "(after" << noFrameTimer_.elapsed() << "ms, drops=" << dropCount_ << ")";
+    }
+
+    // 外部时钟在等首帧：以这一帧的 PTS 为基准开始走时，画面和时钟从对齐的状态开始
+    if (waitingFirstFrame) {
+        sync_->framePresented(pts);
+        qInfo() << "VideoRenderer: first frame presented, external clock starts at pts=" << pts;
     }
 
     // 重置计数器，为下次空窗/seek 做准备

@@ -105,6 +105,7 @@ add_executable(RambosPlayer WIN32
     src/player/playercontroller.cpp
     src/player/demuxthread.cpp
     src/player/videodecodethread.cpp
+    src/player/frameconvertthread.cpp
     src/player/audiodecodethread.cpp
     src/player/videorenderer.cpp
     src/player/avsync.cpp

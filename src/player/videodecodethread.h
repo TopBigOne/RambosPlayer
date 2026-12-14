@@ -12,7 +12,9 @@ extern "C" {
 // VideoDecodeThread: 视频解码线程
 // 消费 FrameQueue<AVPacket*> 输入队列，解码为 AVFrame* 后推入输出队列。
 // init() 打开解码器，run() 循环 avcodec_send_packet / avcodec_receive_frame。
-// flush() 用于 seek 后清空解码器缓冲。
+// seek 时 DemuxThread 往输入队列放 nullptr 记号，run() 取到就清空解码器（与新位置的包严格有序），
+// 并把记号转发到输出队列，由下游 FrameConvertThread 清空渲染队列；
+// flush() 是跨线程标志，只用于网络流重连这类不经过 handleSeek 的场景。
 // 解码后可选经过 FilterGraph 过滤（亮度/对比度/饱和度/水印），
 // 滤镜参数通过 atomic 变量跨线程传递，FilterPanel 由 GUI 线程调用 setter。
 class VideoDecodeThread : public QThread {
@@ -24,6 +26,10 @@ public:
     bool init(AVCodecParameters* params, bool hwEnabled = false);
     void stop();
     void flush();
+
+    // 低延迟模式（网络流）：软解只开 2 个线程（frame + slice），frame 多线程每多一个线程就多缓存一帧，
+    // 2 个线程只多 1 帧延迟，同时吞吐量约翻倍。须在 init() 之前调用。
+    void setLowDelay(bool on) { lowDelay_ = on; }
 
     void setInputQueue(FrameQueue<AVPacket*>* q)  { inputQueue_  = q; }
     void setOutputQueue(FrameQueue<AVFrame*>* q)  { outputQueue_ = q; }
@@ -47,6 +53,7 @@ protected:
 
 private:
     QString buildFilterDesc() const;   // 拼装滤镜描述字符串
+    void applySoftwareThreading();     // avcodec_open2 前为软解设置多线程
 
     AVCodecContext* codecCtx_ = nullptr;            // 解码器上下文
     FrameQueue<AVPacket*>* inputQueue_        = nullptr; // 输入：视频包队列
@@ -55,6 +62,7 @@ private:
     std::atomic<bool> flush_{false};                // Seek 后清空解码器缓冲
     AVRational timeBase_{1, 1};                     // 时间基，用于外部查询
     bool hwAccel_ = false;                          // 是否成功启用了硬件加速
+    bool lowDelay_ = false;                         // 低延迟模式（网络流）：软解只开 2 个线程，frame 多线程每多一个线程多一帧延迟
     AVPixelFormat swFmt_ = AV_PIX_FMT_NONE;        // 首帧 HW→SW 转换后确定的实际软解格式
 
     // 滤镜参数（GUI 线程写，解码线程读）

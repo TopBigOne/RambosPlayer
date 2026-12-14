@@ -31,6 +31,10 @@ public:
     void stopRendering();
     void flushPendingFrame();   // seek 时清除残留的 pendingFrame_，防止旧帧卡住队列
     void renderOneFrame();      // seek while paused 时由 PlayerController 延迟调用，强制渲染一帧刷新画面
+    // 绑定解码线程的 seek 记号计数器（VideoDecodeThread::seekMarkerCounter）
+    void setSeekMarkerCounter(const std::atomic<uint64_t>* c) { seekMarkers_ = c; }
+    // seek 时调用（须在 DemuxThread 放 flush 记号之前）：解码线程处理完这次记号之前取到的帧都当旧帧丢掉
+    void awaitSeekMarker();
 
 signals:
     // 落后直播源严重超出本地小队列能追赶的范围（见 kForceReconnectBehindSec）时发出。
@@ -83,6 +87,14 @@ private:
     // 看不见的服务端/系统缓冲区积压），改为发出 fellBehindLive 信号请求整条流重连，
     // 直接拿 SRS 当前最新 GOP，干净地回到直播边缘。
     static constexpr double kForceReconnectBehindSec = 5.0;
+
+    // seek 后识别旧帧（#060）：解码线程处理 flush 记号前已解出的旧位置帧可能在记号处理前被渲染器取走，
+    // 外部时钟正在等首帧时会把旧帧当首帧、把时钟基准带回旧位置
+    const std::atomic<uint64_t>* seekMarkers_ = nullptr; // 解码线程已处理的 seek 记号个数
+    uint64_t awaitMarker_ = 0;           // 要等到的记号计数，0 表示不在等
+    QElapsedTimer awaitMarkerTimer_;     // 等记号的时长，超时放弃（记号没放进队列时不至于一直丢帧）
+    int  staleDropCount_ = 0;            // 本次 seek 丢掉的旧帧数
+    static constexpr qint64 kAwaitMarkerTimeoutMs = 2000;
     bool reconnectRequested_ = false; // 防止追赶期间（可能持续多个 1ms tick）重复发 fellBehindLive
 
     // 长期漂移检测：livePacingStartPts_ 每帧重新校准，结构上只能看到"相对上一帧"

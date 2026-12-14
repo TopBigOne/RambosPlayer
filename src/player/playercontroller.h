@@ -6,6 +6,7 @@
 #include "avsync.h"
 #include "demuxthread.h"
 #include "videodecodethread.h"
+#include "frameconvertthread.h"
 #include "audiodecodethread.h"
 #include "localrecorder.h"
 #include "muxthread.h"
@@ -112,9 +113,11 @@ private:
     // 队列先被销毁，线程析构时调 stop()->abort() 会访问已析构的队列（UAF 崩溃）。
     FrameQueue<AVPacket*> videoPacketQ_{8};          // 视频包队列（8≈0.33s@24fps；限制录制超前读）
     FrameQueue<AVPacket*> audioPacketQ_{35};         // 音频包队列（≈0.8s，须大于视频总管道深度）
-    FrameQueue<AVFrame*>  videoFrameQ_{10};          // 解码后视频帧队列（0.42s@24fps）
+    FrameQueue<AVFrame*>  rawVideoFrameQ_{3};        // 解码线程 → 转换线程（帧可能是 10-bit；8K P010 一帧约 100MB，只留 3 帧）
+    FrameQueue<AVFrame*>  videoFrameQ_{10};          // 转换线程 → 渲染器，8-bit 视频帧队列（0.42s@24fps）
     DemuxThread demux_;                             // 解复用线程
     VideoDecodeThread videoDec_;                    // 视频解码线程
+    FrameConvertThread frameConv_;                  // 视频帧格式转换线程（10-bit → 8-bit，与解码流水线并行）
     AudioDecodeThread audioDec_;                    // 音频解码线程
     QTimer* posTimer_ = nullptr;                    // 100ms 定时器，驱动 positionChanged 信号
     std::atomic<bool> playing_{false};              // 播放状态，防止重复 play()
@@ -124,4 +127,5 @@ private:
     int probeGeneration_ = 0;                       // open() 调用计数，丢弃过期的异步探测结果
 
     void stopAllThreads();
+    void restartDemuxIfFinished();   // 本地文件读到 EOF 后线程已退出：seek 时重新启动它来处理 seek
 };

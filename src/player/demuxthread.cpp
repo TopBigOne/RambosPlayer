@@ -257,8 +257,13 @@ void DemuxThread::handleSeek() {
     int vclear = 0, aclear = 0;
     while (videoQueue_->tryPop(p, 0)) { av_packet_free(&p); ++vclear; }
     while (audioQueue_->tryPop(p, 0)) { av_packet_free(&p); ++aclear; }
+    // 在新位置的第一个包之前放一个 nullptr 记号：VideoDecodeThread 取到它就 avcodec_flush_buffers。
+    // 清空解码器必须和送包在同一条队列里按顺序发生：原来由 GUI 线程设 flush 标志，解码线程可能先把
+    // 新位置的关键帧送进解码器、再处理标志把它一起清掉，后续帧找不到参考帧（HEVC 报
+    // "Could not find ref with POC"）被替换成灰帧（#058）
+    bool vMarker = videoIdx_ >= 0 && videoQueue_->tryPush(nullptr);
     qInfo() << "DemuxThread::handleSeek cleared" << vclear << "video" << aclear
-            << "audio pkts from queues";
+            << "audio pkts from queues, flush marker" << vMarker;
 
     // seek 后清空推流队列，并各推一个 nullptr sentinel：
     // MuxThread 收到 sentinel 后重置 PTS base，保证新位置的包从 0 重新计时。

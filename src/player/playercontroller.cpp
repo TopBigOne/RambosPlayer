@@ -30,7 +30,7 @@ PlayerController::~PlayerController() { stop(); }
 // 耗时阻塞 UI 线程。探测完成后回到主线程通过 onProbeFinished 接管结果。
 void PlayerController::open(const QString& path) {
     stop();
-    videoPacketQ_.reset(); audioPacketQ_.reset(); videoFrameQ_.reset();
+    videoPacketQ_.reset(); audioPacketQ_.reset(); rawVideoFrameQ_.reset(); videoFrameQ_.reset();
 
     ++probeGeneration_;
     int gen = probeGeneration_;
@@ -68,16 +68,36 @@ void PlayerController::onProbeFinished(std::shared_ptr<DemuxThread::ProbeResult>
     if (vi >= 0) {
         AVCodecParameters* vp = fmt->streams[vi]->codecpar;    // 视频流的编解码参数（分辨率、codec id 等）
         AVRational vtb = fmt->streams[vi]->time_base;          // 视频流时间基，pts 单位换算用
+        videoDec_.setLowDelay(demux_.isNetwork());             // 网络流软解只开 2 个线程，避免 frame 多线程增加直播延迟
         if (!videoDec_.init(vp, hwAccelEnabled_)) { stop(); emit openResult(false); return; } // 打开视频解码器，失败则整体 open 失败
         videoDec_.setInputQueue(&videoPacketQ_);                // 解码线程从这条队列取包
-        videoDec_.setOutputQueue(&videoFrameQ_);                // 解码线程把解码帧推入这条队列
+        videoDec_.setOutputQueue(&rawVideoFrameQ_);             // 解码线程把解码帧推入这条队列
+        frameConv_.setInputQueue(&rawVideoFrameQ_);             // 转换线程把 10-bit 等格式转成 8-bit
+        frameConv_.setOutputQueue(&videoFrameQ_);               // 再推给渲染器
+        frameConv_.reset();
         renderer_->init(vp->width, vp->height, vtb, &sync_, &videoFrameQ_); // 渲染器绑定分辨率、时钟和帧队列
+        renderer_->setSeekMarkerCounter(frameConv_.seekMarkerCounter());   // seek 后据此丢弃旧位置的帧
     }
     if (ai >= 0) {
         AVCodecParameters* ap = fmt->streams[ai]->codecpar;    // 音频流的编解码参数（采样率、声道数等）
         AVRational atb = fmt->streams[ai]->time_base;          // 音频流时间基，用于 pts → 秒换算
         if (!audioDec_.init(ap, atb, &sync_)) { stop(); emit openResult(false); return; } // 打开音频解码器并初始化 swr + QAudioOutput
         audioDec_.setInputQueue(&audioPacketQ_);                // 音频解码线程从这条队列取包
+    }
+
+    // 主时钟：有音轨时由 AudioDecodeThread 推进；没有音轨的本地文件没人推进音频时钟，
+    // seek 设置的时钟会停在目标值不动，画面卡在 seek 后第一帧（#059），改用挂钟驱动的外部时钟
+    // （从视频流起始 PTS 开始，play/pause 控制走停）。没有音轨的网络流保持 -1，走 VideoRenderer
+    // 为直播调过的纯视频节拍逻辑。
+    if (ai < 0 && vi >= 0 && !demux_.isNetwork()) {
+        AVStream* vs = fmt->streams[vi];
+        double startPts = (vs->start_time != AV_NOPTS_VALUE) ? vs->start_time * av_q2d(vs->time_base) : 0.0;
+        double endPts   = demux_.duration() > 0 ? startPts + demux_.duration() / 1e6 : -1.0;  // 走到结尾停住
+        sync_.enableExternalClock(startPts, endPts);
+        qInfo() << "PlayerController: no audio track, using external clock from" << startPts
+                << "s to" << endPts << "s";
+    } else {
+        sync_.disableExternalClock();
     }
 
     emit durationChanged(duration());  // 通知 UI 文件时长已确定（毫秒）
@@ -92,8 +112,10 @@ void PlayerController::play() {
     playing_ = true;
     qInfo() << "PlayerController::play";
     audioDec_.setPaused(false);   // 先解除暂停，再 start（start 对已运行线程是 no-op）
+    sync_.setPaused(false);       // 外部时钟（无音轨本地文件）开始走时；音频模式下无效
     demux_.start();
     videoDec_.start();
+    frameConv_.start();
     audioDec_.start();
     renderer_->startRendering();
     posTimer_->start();
@@ -109,6 +131,7 @@ void PlayerController::pause() {
     posTimer_->stop();
     renderer_->stopRendering();
     audioDec_.setPaused(true);
+    sync_.setPaused(true);        // 外部时钟冻结在当前位置
     emit playingChanged(false);
 }
 
@@ -117,6 +140,7 @@ void PlayerController::stop() {
     if (demux_.formatContext())
         qInfo() << "PlayerController::stop";
     playing_ = false;
+    sync_.setPaused(true);
     posTimer_->stop();
     renderer_->stopRendering();
     stopAllThreads();
@@ -125,19 +149,22 @@ void PlayerController::stop() {
 // Seek：立刻更新音频钟到目标位置，再通知各线程。
 // 必须先更新钟：VideoRenderer 用 audioClock 判断是否丢帧，若钟仍停在旧位置，
 // 旧帧 diff ≈ 0 不会被丢弃，videoFrameQ 堵满 → DemuxThread 无法执行 seek。
-// 清除包队列以唤醒可能阻塞在 push 上的 DemuxThread，避免 handleSeek 延迟。
+// 先排空包队列（唤醒可能阻塞在 push 上的 DemuxThread）再通知 DemuxThread seek：
+// 反过来的话 DemuxThread 可能已经放入 flush 记号和新位置的关键帧，会被这里一起删掉。
+// 视频解码器不在这里 flush：由 DemuxThread 在包队列里放 nullptr 记号，解码线程按顺序清空（#058）。
 void PlayerController::seek(double seconds) {
     // 在 setAudioClock 覆盖之前捕获当前播放位置，传给 DemuxThread 用于录制器精确截断
     double fromSec = sync_.audioClock();
     qInfo() << "PlayerController::seek target =" << seconds << "audioClock was" << fromSec;
     sync_.setAudioClock(seconds);
     renderer_->flushPendingFrame();
-    demux_.seek(seconds, fromSec);
+    renderer_->awaitSeekMarker();   // 必须在 demux_.seek 之前：在这之后解码线程才可能处理这次的 flush 记号
     // 排空播放包队列并释放 AVPacket*，同时唤醒可能阻塞在 push 上的 DemuxThread
     AVPacket* tmp;
     while (videoPacketQ_.tryPop(tmp, 0)) av_packet_free(&tmp);
     while (audioPacketQ_.tryPop(tmp, 0)) av_packet_free(&tmp);
-    videoDec_.flush();
+    demux_.seek(seconds, fromSec);
+    restartDemuxIfFinished();
     audioDec_.flush(seconds);
     qInfo() << "PlayerController::seek flushes done";
 
@@ -166,8 +193,11 @@ int64_t PlayerController::duration() const {
 void PlayerController::stopAllThreads() {
     demux_.stop();    demux_.wait(3000);
     videoDec_.stop(); videoDec_.wait(3000);
+    frameConv_.stop(); frameConv_.wait(3000);
     audioDec_.stop(); audioDec_.wait(3000);
     videoPacketQ_.clear(); audioPacketQ_.clear(); videoFrameQ_.clear();
+    AVFrame* f;   // 8K 帧很大，释放掉而不是只清指针（nullptr 记号 av_frame_free 也安全）
+    while (rawVideoFrameQ_.tryPop(f, 0)) av_frame_free(&f);
 }
 
 // 从 AVFormatContext 读取视频帧率，无法获取时返回 30
@@ -233,8 +263,23 @@ int PlayerController::audioChannels() const {
 
 // 解复用线程结束回调：延迟 500ms 发出 playbackFinished，
 // 给解码线程留时间耗尽队列中残留的包，避免音视频截断。
+// 线程退出前一刻收到的 seek 没被处理（seek() 时线程还在跑，没有重启），这里补一次重启；
+// 500ms 后线程又在跑了（播完后 seek 过）就不再发 playbackFinished
 void PlayerController::onDemuxFinished() {
-    QTimer::singleShot(500, this, [this]{ emit playbackFinished(); });
+    if (demux_.hasPendingSeek()) restartDemuxIfFinished();
+    QTimer::singleShot(500, this, [this]{
+        if (demux_.isRunning()) return;
+        emit playbackFinished();
+    });
+}
+
+// 本地文件读到 EOF 后 DemuxThread::run() 退出，之后的 seek 只写了请求、没人处理，画面停住（#062）。
+// 线程已结束就重新 start：run() 每轮循环先 handleSeek()，从新位置接着读。
+// 解码线程不会因 EOF 退出，不用重启；stop() 后 abort_ 已置位，重启的 run() 会立即返回
+void PlayerController::restartDemuxIfFinished() {
+    if (!demux_.formatContext() || !demux_.isFinished()) return;
+    qInfo() << "PlayerController: demux thread finished at EOF, restarting for seek";
+    demux_.start();
 }
 
 // 位置更新回调：从 AVSync 读取当前音频时钟，转换为毫秒后发出 positionChanged。
@@ -272,12 +317,21 @@ void PlayerController::forceLiveResync() {
     qInfo() << "PlayerController: forcing stream reconnect";
     videoPacketQ_.abort();
     audioPacketQ_.abort();
+    rawVideoFrameQ_.abort();
     videoFrameQ_.abort();
     demux_.requestReconnect();
 }
 
 // VideoRenderer 检测到落后直播源超过强制重连阈值（kForceReconnectBehindSec）时触发。
+// 只对网络流重连：渲染器对所有无音轨的源都走"纯视频直播"节拍逻辑，本地纯视频文件解码跟不上
+// 时也会发这个信号，而本地文件重连会从头重新打开、回不到原来的播放位置（#057），
+// 与 MainWindow 回到前台时只对网络流 forceLiveResync() 的判断保持一致。
 void PlayerController::onRendererFellBehindLive(double behindSec) {
+    if (!demux_.isNetwork()) {
+        qInfo() << "PlayerController: local file fell behind by" << behindSec
+                << "s (decode/render too slow), not reconnecting";
+        return;
+    }
     qInfo() << "PlayerController: video fell behind live by" << behindSec << "s";
     forceLiveResync();
 }
@@ -296,9 +350,11 @@ void PlayerController::onDemuxNetworkStateChanged(int state) {
     while (videoPacketQ_.tryPop(p, 0)) av_packet_free(&p);
     while (audioPacketQ_.tryPop(p, 0)) av_packet_free(&p);
     AVFrame* f;
+    while (rawVideoFrameQ_.tryPop(f, 0)) av_frame_free(&f);
     while (videoFrameQ_.tryPop(f, 0)) av_frame_free(&f);
     videoPacketQ_.reset();
     audioPacketQ_.reset();
+    rawVideoFrameQ_.reset();
     videoFrameQ_.reset();
 
     videoDec_.flush();

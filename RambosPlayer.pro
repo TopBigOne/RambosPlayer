@@ -51,6 +51,7 @@ SOURCES += \
     src/common/hwaccel.cpp \
     src/filter/filtergraph.cpp \
     src/player/videodecodethread.cpp \
+    src/player/frameconvertthread.cpp \
     src/player/audiodecodethread.cpp \
     src/player/videorenderer.cpp \
     src/player/playercontroller.cpp \
@@ -89,6 +90,7 @@ HEADERS += \
     src/filter/filtergraph.h \
     src/player/demuxthread.h \
     src/player/videodecodethread.h \
+    src/player/frameconvertthread.h \
     src/player/audiodecodethread.h \
     src/player/videorenderer.h \
     src/player/playercontroller.h \

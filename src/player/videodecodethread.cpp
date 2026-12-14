@@ -15,7 +15,7 @@ VideoDecodeThread::~VideoDecodeThread() {
 }
 
 // 根据 codec_id 查找并打开解码器，同时以直通模式初始化 FilterGraph。
-// 若 hwEnabled 为 true：Windows 下尝试创建 D3D11VA 硬解设备并绑定到解码上下文；
+// 若 hwEnabled 为 true：Windows 下尝试创建 D3D11VA 硬解设备、macOS 下创建 VideoToolbox 设备，绑定到解码上下文；
 // Linux/ARM 下按 codec_id 直接选用 h264_rkmpp/hevc_rkmpp（codec-level 硬解，无需 hw_device_ctx）。
 // 硬解不可用或创建/绑定失败时静默回退到软解（qWarning 记日志）；
 // Linux 下 rkmpp 解码器 avcodec_open2 失败（MPP 不支持的像素格式等）也会回退软解。
@@ -24,7 +24,7 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
 
     const AVCodec* codec = nullptr;
 
-#ifndef _WIN32
+#ifdef Q_OS_LINUX
     // Linux/ARM：RKMPP 是 codec-level 硬解，直接按 codec_id 换用 *_rkmpp 解码器即可，
     // 不需要也不能设置 hw_device_ctx。
     if (hwEnabled) {
@@ -48,6 +48,21 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
     if (params->width > 0 && params->height > 0)
         timeBase_ = {1, 25};  // 默认值，后续由 PlayerController 覆盖
 
+#ifdef Q_OS_MACOS
+    // macOS：VideoToolbox 硬解。绑定设备上下文后 FFmpeg 默认的 get_format 会选 AV_PIX_FMT_VIDEOTOOLBOX，
+    // 8-bit 片源拷出为 NV12、10-bit 为 P010（由 FrameConvertThread 转 8-bit）。
+    // 没有让 VideoToolbox 直接输出 NV12：实测 8K 10-bit 硬件里转 8-bit 后解码只有 39fps，输出 P010 有 66fps
+    if (hwEnabled) {
+        HWAccel hw;
+        if (hw.create(AV_HWDEVICE_TYPE_VIDEOTOOLBOX)) {
+            codecCtx_->hw_device_ctx = av_buffer_ref(hw.deviceCtx());
+            hwAccel_ = true;
+        } else {
+            qWarning() << "VideoDecodeThread: VideoToolbox 设备创建失败，回退软解";
+        }
+    }
+#endif
+
 #ifdef _WIN32
     // 尝试 D3D11VA 硬件加速
     if (hwEnabled) {
@@ -61,6 +76,7 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
     }
 #endif
 
+    if (!hwAccel_) applySoftwareThreading();
     int openRet = avcodec_open2(codecCtx_, codec, nullptr);
 #ifndef _WIN32
     // rkmpp 解码器能找到不代表能打开：MPP 不支持的格式（如 H.264 High 4:4:4 / yuv444p）
@@ -74,6 +90,7 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
         codecCtx_ = avcodec_alloc_context3(codec);
         if (!codecCtx_) return false;
         if (avcodec_parameters_to_context(codecCtx_, params) < 0) return false;
+        applySoftwareThreading();
         openRet = avcodec_open2(codecCtx_, codec, nullptr);
     }
 #endif
@@ -91,8 +108,20 @@ bool VideoDecodeThread::init(AVCodecParameters* params, bool hwEnabled) {
 
     qInfo() << "VideoDecodeThread::init ok codec=" << codec->name
             << "size=" << params->width << "x" << params->height
-            << "hw=" << hwAccel_;
+            << "hw=" << hwAccel_ << "threads=" << codecCtx_->thread_count
+            << "threadType=" << codecCtx_->active_thread_type << "lowDelay=" << lowDelay_;
     return true;
+}
+
+// 软解多线程：FFmpeg 的 AVCodecContext 默认 thread_count=1，即单线程解码。8K HEVC 60fps 这类
+// 高码率片源单线程只能解约 24fps，远跟不上播放速度（#057），所以改为 thread_count=0（按 CPU 核数自动）。
+// frame 多线程（每个线程解一帧）吞吐量高，但每多一个线程就多缓存一帧输出：按核数开 11 个线程时，
+// 30fps 直播会多约 333ms 延迟。网络流（lowDelay_）折中只开 2 个线程：多 1 帧延迟（30fps 约 33ms），
+// 吞吐量约翻倍，高分辨率直播流（编码时没切 slice）也不至于单线程跟不上。
+// 硬解（D3D11VA / VideoToolbox / rkmpp）不走这里。
+void VideoDecodeThread::applySoftwareThreading() {
+    codecCtx_->thread_count = lowDelay_ ? 2 : 0;
+    codecCtx_->thread_type  = FF_THREAD_FRAME | FF_THREAD_SLICE;
 }
 
 // 设置停止标志并 abort 两侧队列，解除 run() 阻塞
@@ -205,6 +234,17 @@ void VideoDecodeThread::run() {
         }
 
         if (!inputQueue_->tryPop(pkt, 20)) continue;
+        // nullptr 是 DemuxThread::handleSeek 放进来的 flush 记号（#058）：它排在新位置第一个包之前，
+        // 在这里清空解码器能保证旧位置的参考帧 / 在途帧被丢掉，而新位置的关键帧一定在清空之后才送入
+        if (!pkt) {
+            avcodec_flush_buffers(codecCtx_);
+            AVFrame* tmp;
+            while (outputQueue_->tryPop(tmp, 0)) av_frame_free(&tmp);
+            // 记号继续往下传：FrameConvertThread 收到后清空渲染队列、更新 seek 记号计数（#060）
+            outputQueue_->push(nullptr);
+            qInfo() << "VideoDecodeThread: seek flush marker, decoder flushed";
+            continue;
+        }
         if (avcodec_send_packet(codecCtx_, pkt) < 0) {
             av_packet_free(&pkt); continue;
         }
@@ -218,9 +258,17 @@ void VideoDecodeThread::run() {
             }
             AVFrame* src = frame;
             AVFrame* swTmp = nullptr;
-            // D3D11VA 输出 AV_PIX_FMT_D3D11，RKMPP 输出 AV_PIX_FMT_DRM_PRIME，
-            // 二者均为硬件帧，需经 av_hwframe_transfer_data 落地为软解帧才能送入滤镜/渲染。
-            if (hwAccel_ && (frame->format == AV_PIX_FMT_D3D11 || frame->format == AV_PIX_FMT_DRM_PRIME)) {
+            // D3D11VA 输出 AV_PIX_FMT_D3D11，RKMPP 输出 AV_PIX_FMT_DRM_PRIME，VideoToolbox 输出 AV_PIX_FMT_VIDEOTOOLBOX，
+            // 均为硬件帧，需经 av_hwframe_transfer_data 落地为软解帧才能送入滤镜/渲染。
+            const bool isHwFrame = frame->format == AV_PIX_FMT_D3D11 || frame->format == AV_PIX_FMT_DRM_PRIME ||
+                                   frame->format == AV_PIX_FMT_VIDEOTOOLBOX;
+            // 硬解初始化失败时 FFmpeg 会自动退回软件像素格式，此时是单线程软解，8K 会很慢，记一条警告
+            if (hwAccel_ && !isHwFrame && swFmt_ == AV_PIX_FMT_NONE) {
+                swFmt_ = (AVPixelFormat)frame->format;
+                qWarning() << "VideoDecodeThread: hw decoder produced software frames (format" << swFmt_
+                           << "), hardware decoding not active for this stream";
+            }
+            if (hwAccel_ && isHwFrame) {
                 swTmp = av_frame_alloc();
                 if (av_hwframe_transfer_data(swTmp, frame, 0) >= 0) {
                     swTmp->pts     = frame->pts;
@@ -257,7 +305,7 @@ void VideoDecodeThread::run() {
             } else {
                 out = av_frame_clone(src);
             }
-            outputQueue_->push(out);
+            outputQueue_->push(out);   // 10-bit 等格式由下游 FrameConvertThread 转成 8-bit
 
             if (swTmp) av_frame_free(&swTmp);
             av_frame_unref(frame);

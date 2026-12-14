@@ -2,6 +2,7 @@
 #include "ui_mainwindow.h"
 #include "videorenderer.h"
 #include "playercontroller.h"
+#include "hwaccel.h"
 #include "filterpanel.h"
 #include "streamcontroller.h"
 #include "streamconfigdialog.h"
@@ -265,6 +266,8 @@ MainWindow::MainWindow(QWidget* parent)
     // 读取持久化配置，应用到菜单和播放器
     {
         QSettings s("RambosPlayer", "RambosPlayer");
+        // 菜单文字带上当前平台的硬解接口名（.ui 里只写"硬件加速"，三个平台共用）
+        ui->actionHwAccel->setText(tr("硬件加速 (%1)").arg(QString::fromLatin1(HWAccel::platformName())));
         bool hwOn = s.value("hwAccelEnabled", true).toBool();
         ui->actionHwAccel->setChecked(hwOn);
         player_->setHwAccelEnabled(hwOn);
@@ -280,7 +283,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(ui->actionOpen,     &QAction::triggered,    this, &MainWindow::onOpenFile);
     connect(ui->playPauseBtn,   &QPushButton::clicked,  this, &MainWindow::onPlayPause);
     connect(ui->progressSlider, &QSlider::sliderMoved,    this, &MainWindow::onSeekSliderMoved);
-    connect(ui->progressSlider, &QSlider::sliderReleased, this, [this]{ renderer_->setFocus(); });
+    connect(ui->progressSlider, &QSlider::sliderReleased, this, &MainWindow::onSeekSliderReleased);
     ui->progressSlider->installEventFilter(this);
     ui->volumeSlider->installEventFilter(this);
     connect(ui->volumeSlider,   &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);
@@ -582,8 +585,27 @@ void MainWindow::reconnectStreaming() {
     qInfo() << "MainWindow: restream reconnected, align=" << alignSec << "s";
 }
 
-// 进度条拖拽时触发 seek，value 范围 0–1000 映射到 0–duration 秒。
+// 进度条拖动中：只把时间标签改成滑块位置供预览，不 seek。
+// 每移动一点就 seek 的话，拖一次会连发几十次 seek（日志里 0.45 秒 34 次），
+// 每次都要清空队列、重新定位、从关键帧解码，8K 下白白浪费，松手那一次才有用
 void MainWindow::onSeekSliderMoved(int value) {
+    if (duration_ <= 0) return;
+    sliderDragged_ = true;
+    int64_t ms = (int64_t)((double)value / 1000.0 * duration_);
+    ui->timeLabel->setText(formatTime(ms) + " / " + formatTime(duration_));
+}
+
+// 进度条松手：拖动过才 seek 到最终位置；焦点还给渲染窗口（空格键暂停 / 方向键 seek 继续可用）
+void MainWindow::onSeekSliderReleased() {
+    if (sliderDragged_) {
+        sliderDragged_ = false;
+        seekToSliderValue(ui->progressSlider->value());
+    }
+    renderer_->setFocus();
+}
+
+// 把进度条值（0–1000）映射到 0–duration 秒并 seek；推流和混音试听跟着同步
+void MainWindow::seekToSliderValue(int value) {
     if (duration_ <= 0) return;
     double seconds = (double)value / 1000.0 * duration_ / 1000.0;
     prepareMpegTsSeek(seconds);
@@ -622,12 +644,15 @@ void MainWindow::onDurationChanged(int64_t ms) {
     updateProgressOverlay();
 }
 
-// 每 100ms 更新进度条和时间标签；用户正在拖拽时跳过进度条更新，避免跳动。
+// 每 100ms 更新进度条和时间标签；用户正在拖拽时两者都不更新：
+// 进度条避免跳动，时间标签保持显示拖动预览的位置（onSeekSliderMoved）。
 void MainWindow::onPositionChanged(int64_t ms) {
     currentPos_ = ms;
-    if (!ui->progressSlider->isSliderDown() && duration_ > 0)
-        ui->progressSlider->setValue((int)((double)ms / duration_ * 1000));
-    ui->timeLabel->setText(formatTime(ms) + " / " + formatTime(duration_));
+    if (!ui->progressSlider->isSliderDown()) {
+        if (duration_ > 0)
+            ui->progressSlider->setValue((int)((double)ms / duration_ * 1000));
+        ui->timeLabel->setText(formatTime(ms) + " / " + formatTime(duration_));
+    }
     updateProgressOverlay();
 }
 
@@ -721,7 +746,7 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event) {
                     me->x(), slider->width());
                 slider->setValue(val);
                 if (slider == ui->progressSlider)
-                    onSeekSliderMoved(val);
+                    seekToSliderValue(val);   // 点击轨道直接跳转：只 seek 一次
                 return true;
             }
         }

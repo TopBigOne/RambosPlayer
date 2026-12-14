@@ -42,7 +42,8 @@ protected:
 private slots:
     void onOpenFile();
     void onPlayPause();
-    void onSeekSliderMoved(int value);
+    void onSeekSliderMoved(int value);   // 拖动中：只预览时间，不 seek
+    void onSeekSliderReleased();         // 松手：seek 到滑块位置
     void onVolumeChanged(int value);
     void onDurationChanged(int64_t ms);
     void onPositionChanged(int64_t ms);
@@ -79,6 +80,7 @@ private:
     void startStreaming(const QList<StreamDestination>& dests);     // 启动推流管线（需文件已打开）
     void reconnectStreaming();                                       // 恢复播放时重新接入推流
     void prepareMpegTsSeek(double seconds);                          // 通知低延迟推流丢弃 seek 预滚输出
+    void seekToSliderValue(int value);                               // 进度条值（0–1000）换算成秒并 seek
     QDockWidget* createDockWithTitleBar(const QString& title, QWidget* content); // 创建带自定义标题栏的 Dock
     void updateProgressOverlay();  // 更新进度条上的音频区间叠加层
 
@@ -121,6 +123,7 @@ private:
     QString             currentFile_;              // 当前打开的文件路径
     int64_t duration_ = 0;          // 当前文件总时长（毫秒），进度条换算用
     int64_t currentPos_ = 0;        // 当前播放位置（毫秒），键盘快进/快退用
+    bool sliderDragged_ = false;    // 本次按住进度条后是否拖动过：只点住滑块不动就松手时不 seek
     bool switchingClipMode_ = false; // 剪辑模式切换中，防止 trimDock_ visibility 循环触发
     QList<StreamDestination> pendingDests_;        // 文件打开前预配置的推流目标，openFile 后自动启动
     QList<StreamDestination> activeDests_;         // 当前正在推流的目标列表（暂停恢复时需要阻塞标志）

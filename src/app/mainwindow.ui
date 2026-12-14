@@ -397,7 +397,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>硬件加速 (D3D11VA)</string>
+    <string>硬件加速</string>
    </property>
   </action>
     <action name="actionTrimMode">
