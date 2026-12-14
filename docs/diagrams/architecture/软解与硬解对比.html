@@ -485,32 +485,32 @@ footer {
   </thead>
   <tbody>
     <tr>
-      <td>src/hwaccel.h / src/hwaccel.cpp</td>
+      <td>src/common/hwaccel.h / src/common/hwaccel.cpp</td>
       <td><span class="badge hard">新增</span></td>
       <td>封装 D3D11VA 设备创建/销毁</td>
     </tr>
     <tr>
-      <td>src/videodecodethread.h</td>
+      <td>src/player/videodecodethread.h</td>
       <td><span class="badge hard">修改</span></td>
       <td>init() 新增 hwEnabled 参数 + hwDeviceCtx_ 成员</td>
     </tr>
     <tr>
-      <td>src/videodecodethread.cpp</td>
+      <td>src/player/videodecodethread.cpp</td>
       <td><span class="badge hard">修改</span></td>
       <td>硬解初始化 + run() 中 frame->format 判断 + transfer</td>
     </tr>
     <tr>
-      <td>src/playercontroller.h / .cpp</td>
+      <td>src/player/playercontroller.h / .cpp</td>
       <td><span class="badge hard">修改</span></td>
       <td>新增 setHwAccelEnabled() / hwAccelEnabled()，传给 VideoDecodeThread</td>
     </tr>
     <tr>
-      <td>src/mainwindow.ui</td>
+      <td>src/app/mainwindow.ui</td>
       <td><span class="badge hard">修改</span></td>
       <td>菜单加「硬件加速」勾选项</td>
     </tr>
     <tr>
-      <td>src/mainwindow.h / .cpp</td>
+      <td>src/app/mainwindow.h / .cpp</td>
       <td><span class="badge hard">修改</span></td>
       <td>开关信号连接</td>
     </tr>

@@ -350,11 +350,11 @@ P3: GPU硬解码(CUDA/NVDEC) ✅ 有CUDA则用，无则回退CPU
 
 | 文件 | 当前行数 | 涉及策略 |
 |------|---------|---------|
-| src/exportworker.h | 38 | P0, P1, P3 |
-| src/exportworker.cpp | 461 | 全部 |
-| src/mainwindow.cpp (导出部分) | ~170 | P0, P6 |
-| src/mainwindow.h (导出成员) | ~15 | P0 |
-| src/framequeue.h | 已有 | P1 (复用) |
+| src/editor/exportworker.h | 38 | P0, P1, P3 |
+| src/editor/exportworker.cpp | 461 | 全部 |
+| src/app/mainwindow.cpp (导出部分) | ~170 | P0, P6 |
+| src/app/mainwindow.h (导出成员) | ~15 | P0 |
+| src/common/framequeue.h | 已有 | P1 (复用) |
 
 ---
 

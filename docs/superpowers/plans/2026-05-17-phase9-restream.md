@@ -24,15 +24,15 @@ AudioDecodeThread → QAudioOutput（不变）                          ├→ M
 |------|------|------|
 | `src/capturethread.h` | **删除** | 录屏方案废弃 |
 | `src/capturethread.cpp` | **删除** | 录屏方案废弃 |
-| `src/framequeue.h` | 修改 | 新增 `tryPush()`（非阻塞入队） |
-| `src/videodecodethread.h/.cpp` | 修改 | 加 `setRestreamVideoQueue()` |
-| `src/audiodecodethread.h/.cpp` | 修改 | 加 `setRestreamAudioQueue()` |
-| `src/audioencodethread.h` | **新建** | AAC 编码线程声明 |
-| `src/audioencodethread.cpp` | **新建** | SwrContext + AVAudioFifo + AAC 编码 |
-| `src/encodethread.h/.cpp` | 修改 | 支持多路输出队列（fan-out） |
-| `src/muxthread.h/.cpp` | 修改 | 音视频双流、SRT 支持、PTS 归零 |
-| `src/streamcontroller.h/.cpp` | 修改 | 删 CaptureThread，管理多路 MuxThread |
-| `src/mainwindow.h/.cpp` | 修改 | 多目标 UI，SRT 端口可配置 |
+| `src/common/framequeue.h` | 修改 | 新增 `tryPush()`（非阻塞入队） |
+| `src/player/videodecodethread.h/.cpp` | 修改 | 加 `setRestreamVideoQueue()` |
+| `src/player/audiodecodethread.h/.cpp` | 修改 | 加 `setRestreamAudioQueue()` |
+| `src/streaming/audioencodethread.h` | **新建** | AAC 编码线程声明 |
+| `src/streaming/audioencodethread.cpp` | **新建** | SwrContext + AVAudioFifo + AAC 编码 |
+| `src/streaming/encodethread.h/.cpp` | 修改 | 支持多路输出队列（fan-out） |
+| `src/streaming/muxthread.h/.cpp` | 修改 | 音视频双流、SRT 支持、PTS 归零 |
+| `src/streaming/streamcontroller.h/.cpp` | 修改 | 删 CaptureThread，管理多路 MuxThread |
+| `src/app/mainwindow.h/.cpp` | 修改 | 多目标 UI，SRT 端口可配置 |
 | `CMakeLists.txt` | 修改 | 移除 capturethread，加 audioencodethread |
 
 ---
@@ -47,7 +47,7 @@ AudioDecodeThread → QAudioOutput（不变）                          ├→ M
 
 ## Task 2 — FrameQueue 加 tryPush()
 
-**File:** `src/framequeue.h`
+**File:** `src/common/framequeue.h`
 
 在现有 `push()` 之后添加非阻塞入队方法。队列满或已 abort 时立即返回 false，
 不阻塞调用者（解码线程）。推流慢时自动丢帧，保证播放器本身不受影响。
@@ -71,7 +71,7 @@ bool tryPush(T val) {
 
 ## Task 3 — VideoDecodeThread 分叉
 
-**Files:** `src/videodecodethread.h/.cpp`
+**Files:** `src/player/videodecodethread.h/.cpp`
 
 新增可选的转推队列指针。`run()` 每帧推入主队列后，若 `restreamVideoQueue_` 不为空，
 `av_frame_clone` 一份用 `tryPush` 推入；`tryPush` 失败（队列满）时直接 `av_frame_free`，不阻塞。
@@ -105,7 +105,7 @@ restreamVideoQueue_ 拿到的帧一定是 CPU 帧，无需额外处理。
 
 ## Task 4 — AudioDecodeThread 分叉
 
-**Files:** `src/audiodecodethread.h/.cpp`
+**Files:** `src/player/audiodecodethread.h/.cpp`
 
 在 `swr_convert` 之前 clone 原始解码帧推入转推队列。本地播放路径不变。
 音频帧格式（fltp/s16p 等）由源文件决定，AudioEncodeThread 内部自行转换。
@@ -136,7 +136,7 @@ if (restreamAudioQueue_) {
 
 ## Task 5 — AudioEncodeThread（新建）
 
-**Files:** `src/audioencodethread.h`、`src/audioencodethread.cpp`
+**Files:** `src/streaming/audioencodethread.h`、`src/streaming/audioencodethread.cpp`
 
 AAC 编码线程。内部维护 SwrContext（任意格式 → fltp 44100 stereo）和
 AVAudioFifo（缓冲采样，每次取 1024 samples 喂编码器）。
@@ -188,15 +188,15 @@ while fifo 中 samples >= codecCtx_->frame_size(1024):
 **PTS 处理：** 用 `nextPts_` 计数，每帧 pts = nextPts_，nextPts_ += frame_size。
 时间基为 `{1, sample_rate}`，MuxThread 写包前 rescale 到 stream->time_base。
 
-- [x] 创建 `src/audioencodethread.h`，写好类声明和成员注释
-- [x] 创建 `src/audioencodethread.cpp`，实现 init / run / stop（FFmpeg 8.x 新 AVChannelLayout API）
+- [x] 创建 `src/streaming/audioencodethread.h`，写好类声明和成员注释
+- [x] 创建 `src/streaming/audioencodethread.cpp`，实现 init / run / stop（FFmpeg 8.x 新 AVChannelLayout API）
 - [x] 编译通过
 
 ---
 
 ## Task 6 — EncodeThread（VideoEncodeThread）支持 fan-out
 
-**Files:** `src/encodethread.h/.cpp`
+**Files:** `src/streaming/encodethread.h/.cpp`
 
 将单路 `setOutputQueue()` 改为多路 fan-out，每个编码包 clone 后推入所有输出队列。
 
@@ -226,7 +226,7 @@ av_packet_unref(pkt);
 
 ## Task 7 — MuxThread 重构（音视频双流 + SRT + PTS 归零）
 
-**Files:** `src/muxthread.h/.cpp`
+**Files:** `src/streaming/muxthread.h/.cpp`
 
 MuxThread 从单视频流升级为音视频双流，同时支持 SRT 协议和 PTS 归零。
 
@@ -281,7 +281,7 @@ pkt->dts -= videoPtsBase_;
 
 ## Task 8 — StreamController 重构
 
-**Files:** `src/streamcontroller.h/.cpp`
+**Files:** `src/streaming/streamcontroller.h/.cpp`
 
 删除 CaptureThread，改为接收来自 PlayerController 的解码帧队列。
 支持多路 MuxThread（vector），动态添加推流目标。
@@ -333,7 +333,7 @@ std::vector<std::unique_ptr<MuxThread>> muxThreads_;
 
 ## Task 9 — PlayerController 暴露分叉接口
 
-**Files:** `src/playercontroller.h/.cpp`
+**Files:** `src/player/playercontroller.h/.cpp`
 
 **新增接口：**
 ```cpp
@@ -357,7 +357,7 @@ stop() 时自动将两个队列设为 nullptr。
 
 ## Task 10 — MainWindow UI 重构
 
-**Files:** `src/mainwindow.h/.cpp`（以及 `.ui` 若需要新控件）
+**Files:** `src/app/mainwindow.h/.cpp`（以及 `.ui` 若需要新控件）
 
 **推流配置对话框：**
 
@@ -417,7 +417,7 @@ streamCtrl_->stop();
 ui->actionStream->setText("推流(&S)...");
 ```
 
-- [x] 新建 `src/streamconfigdialog.h/.cpp`，实现三个可勾选 `QGroupBox`，至少一项才能确认
+- [x] 新建 `src/streaming/streamconfigdialog.h/.cpp`，实现三个可勾选 `QGroupBox`，至少一项才能确认
 - [x] `QSettings` 记忆上次配置（"Rambos/RambosPlayer" 下 stream/* 键）
 - [x] 修改 `onStreamStart()` 连接新的 StreamController 接口；播放结束时自动停止推流
 - [x] 编译通过，端对端手动验证待用户测试

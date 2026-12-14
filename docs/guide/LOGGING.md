@@ -211,7 +211,7 @@ k     # 当前线程
 
 ### RK3588 / Linux（正点原子板子）
 
-Linux 和 macOS 下没有 minidump（`MiniDumpWriteDump` 是 Windows 专用），Logger 改为注册**致命信号处理器**（SIGSEGV / SIGABRT / SIGBUS / SIGFPE / SIGILL，`src/logger.cpp` 的 `installCrashHandler()`）：崩溃时先刷新日志，再把信号名和调用栈（`backtrace_symbols_fd`）写到日志文件末尾和 stderr，然后按默认行为重新触发信号，所以退出码和 gdb / core dump 都不受影响。板子上的程序由 `scripts/rk3588/run_on_board.sh` 部署在 `/userdata/rambos/`，日志在 `/userdata/rambos/logs/`。
+Linux 和 macOS 下没有 minidump（`MiniDumpWriteDump` 是 Windows 专用），Logger 改为注册**致命信号处理器**（SIGSEGV / SIGABRT / SIGBUS / SIGFPE / SIGILL，`src/common/logger.cpp` 的 `installCrashHandler()`）：崩溃时先刷新日志，再把信号名和调用栈（`backtrace_symbols_fd`）写到日志文件末尾和 stderr，然后按默认行为重新触发信号，所以退出码和 gdb / core dump 都不受影响。板子上的程序由 `scripts/rk3588/run_on_board.sh` 部署在 `/userdata/rambos/`，日志在 `/userdata/rambos/logs/`。
 
 崩溃时日志末尾长这样（2026-12-14 在板子上用 `kill -SEGV` 验证）：
 
@@ -438,7 +438,7 @@ Get-ChildItem logs/rambos_*.log | Sort-Object LastWriteTime -Descending | Select
 
 ## 相关代码
 
-- 实现：`src/logger.h`、`src/logger.cpp`
-- 初始化：`src/main.cpp`
+- 实现：`src/common/logger.h`、`src/common/logger.cpp`
+- 初始化：`src/app/main.cpp`
 - 消息拦截：Qt 框架 `qInstallMessageHandler()`
 - 崩溃处理（Windows）：`SetUnhandledExceptionFilter()`、`MiniDumpWriteDump()`

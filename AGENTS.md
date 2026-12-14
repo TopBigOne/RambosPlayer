@@ -19,7 +19,7 @@ RambosPlayer 是一个基于 C++17、Qt 5 / Qt 6（Mac Qt 6 / RK3588 板子 5.15
 
 ## Build And Test
 
-项目有三个构建环境：Mac 原生（日常开发，Qt 6）、正点原子 ATK-DLRK3588 板子（RK3588，Linux 5.10 Buildroot，Qt 5.15，在 Mac 或 x86_64 Linux 主机上交叉编译），以及原有的 Windows 桌面（Qt 5.14）。Qt 5 / Qt 6 的 API 差异统一放在 `src/qtcompat.h`，CMake 里写 `Qt${QT_VERSION_MAJOR}::Xxx`。
+项目有三个构建环境：Mac 原生（日常开发，Qt 6）、正点原子 ATK-DLRK3588 板子（RK3588，Linux 5.10 Buildroot，Qt 5.15，在 Mac 或 x86_64 Linux 主机上交叉编译），以及原有的 Windows 桌面（Qt 5.14）。Qt 5 / Qt 6 的 API 差异统一放在 `src/common/qtcompat.h`，CMake 里写 `Qt${QT_VERSION_MAJOR}::Xxx`。
 
 ### macOS 原生（Qt 6）
 
@@ -58,7 +58,7 @@ RambosPlayer 是一个基于 C++17、Qt 5 / Qt 6（Mac Qt 6 / RK3588 板子 5.15
 
 ## Source Layout
 
-- `src/`：主程序源码、Qt UI、资源和前端播放脚本。
+- `src/`：主程序源码，按功能模块分目录：`app/`（入口、主窗口）、`common/`（FrameQueue、日志、Qt 5/6 兼容层等基础设施）、`player/`（播放 / 拉流管线）、`filter/`（滤镜）、`streaming/`（推流）、`editor/`（剪辑）、`merge/`（合并 / 混音）、`resources/`（图标、样式表、前端播放脚本）。各模块目录都在 include 路径里，`#include` 不带目录前缀；新增文件放进对应模块目录。
 - `tests/`：Qt Test 单元测试和测试数据。
 - `docs/`：设计文档、架构图、计划、日志和文章资料。
 - `release/`：打包脚本、发布说明和分发依赖。

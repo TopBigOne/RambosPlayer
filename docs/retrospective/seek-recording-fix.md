@@ -46,7 +46,7 @@ MuxThread 的 PTS 连续性问题同步修复：sentinel 到来时不再归零�
 
 ## 关键改动说明
 
-### 模块一：LocalRecorder（`src/localrecorder.h` / `src/localrecorder.cpp`）
+### 模块一：LocalRecorder（`src/player/localrecorder.h` / `src/player/localrecorder.cpp`）
 
 **删除的内容**
 
@@ -68,7 +68,7 @@ MuxThread 的 PTS 连续性问题同步修复：sentinel 到来时不再归零�
 
 ---
 
-### 模块二：MuxThread（`src/muxthread.h` / `src/muxthread.cpp`）
+### 模块二：MuxThread（`src/streaming/muxthread.h` / `src/streaming/muxthread.cpp`）
 
 **PTS 连续性修复**
 
@@ -86,7 +86,7 @@ MuxThread 的 PTS 连续性问题同步修复：sentinel 到来时不再归零�
 
 ---
 
-### 模块三：DemuxThread（`src/demuxthread.h` / `src/demuxthread.cpp`）
+### 模块三：DemuxThread（`src/player/demuxthread.h` / `src/player/demuxthread.cpp`）
 
 - 新增成员变量 `muxThreads_`（`std::vector<MuxThread*>`）：持有所有已注册的网络推流线程指针
 - 新增方法 `DemuxThread::addMuxThread(MuxThread* m)`：线程安全地将 MuxThread 加入列表
@@ -95,19 +95,19 @@ MuxThread 的 PTS 连续性问题同步修复：sentinel 到来时不再归零�
 
 ---
 
-### 模块四：PlayerController（`src/playercontroller.h`）
+### 模块四：PlayerController（`src/player/playercontroller.h`）
 
 - 新增方法 `PlayerController::addMuxThread(MuxThread* m)`：转发给 `demux_.addMuxThread(m)`，与已有的 `addLocalRecorder`、`addRestreamVideoPacketQueue` 形成统一的推流注册接口
 
 ---
 
-### 模块五：StreamController（`src/streamcontroller.h`）
+### 模块五：StreamController（`src/streaming/streamcontroller.h`）
 
 - 新增只读访问器 `StreamController::muxThreads()`：返回 `muxThreads_` 的 const 引用，供调用方将 MuxThread 注册到 DemuxThread
 
 ---
 
-### 模块六：MainWindow（`src/mainwindow.cpp`）
+### 模块六：MainWindow（`src/app/mainwindow.cpp`）
 
 两处推流接线代码（初始启动 `startStreaming` 和暂停恢复 `reconnectStreaming`）均补充调用：
 

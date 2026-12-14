@@ -22,7 +22,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-# Qt 6 优先、没有再用 Qt 5；Qt 5 / Qt 6 的 API 差异集中在 src/qtcompat.h。
+# Qt 6 优先、没有再用 Qt 5；Qt 5 / Qt 6 的 API 差异集中在 src/common/qtcompat.h。
 # target 写成 Qt${QT_VERSION_MAJOR}::Xxx 而不是无版本号的 Qt::Xxx：Windows 的 Qt 5.14 还不支持后者。
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Widgets Multimedia Svg Network)
@@ -73,51 +73,74 @@ if(CMAKE_CROSSCOMPILING)
     include(RK3588)
 endif()
 
+# 源码按功能模块分目录（说明见 CLAUDE.md「Source Layout」）：
+#   app/       程序入口、主窗口（把各模块组装起来）
+#   common/    跨模块基础设施：FrameQueue、日志、Qt 5/6 兼容层、时间工具、硬解探测
+#   player/    本地播放 / 拉流管线：解复用 → 解码 → 音视频同步 → 渲染，播放中录制
+#   filter/    视频滤镜：FilterGraph + 滤镜面板
+#   streaming/ 推流：重解码 → 重编码 → MPEG-TS / FLV / RTMP / SRT 输出
+#   editor/    剪辑：时间轴、缩略图、浏览剪切 / 多段剪切、导出
+#   merge/     合并：视频拼接、音频混音、音视频混流及其面板
+#   resources/ qrc 资源：图标、样式表、mpegts.min.js
+# 各模块目录都加进 include 路径，源码里仍写 #include "demuxthread.h"，不用带目录前缀。
+set(RAMBOS_SRC_MODULES app common player filter streaming editor merge)
+set(RAMBOS_INCLUDE_DIRS)
+foreach(_m ${RAMBOS_SRC_MODULES})
+    list(APPEND RAMBOS_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/src/${_m}")
+endforeach()
+
 add_executable(RambosPlayer WIN32
-    src/resources.qrc
-    src/main.cpp
-    src/logger.cpp
-    src/avsync.cpp
-    src/demuxthread.cpp
-    src/hwaccel.cpp
-    src/filtergraph.cpp
-    src/videodecodethread.cpp
-    src/audiodecodethread.cpp
-    src/videorenderer.cpp
-    src/playercontroller.cpp
-    src/mainwindow.cpp
-    src/filterpanel.cpp
-    src/encodethread.cpp
-    src/audioencodethread.cpp
-    src/muxthread.cpp
-    src/streamcontroller.cpp
-    src/streamconfigdialog.cpp
-    src/localrecorder.cpp
-    src/thumbnailextractor.cpp
-    src/browseclipper.cpp
-    src/segmentclipper.cpp
-    src/timeline.cpp
-    src/exportworker.cpp
-    src/httpflvserver.cpp
-    src/streamdecoder.cpp
-    src/streampipeline.cpp
-    src/mpegtsserver.cpp
-    src/concatdemuxer.cpp
-    src/concatfilter.cpp
-    src/mergeworker.cpp
-    src/mergepanel.cpp
-    src/audiomixworker.cpp
-    src/audiomixpanel.cpp
-    src/audiopreviewwindow.cpp
-    # 纯头文件（没有对应 .cpp）也列进来：IDE（CLion）按所属 target 的 include 路径分析它，
-    # 否则 qtcompat.h 里的 QAudioSink 等 QtMultimedia 类会被标红（编译本身不受影响）
-    src/qtcompat.h
+    src/resources/resources.qrc
+    # app
+    src/app/main.cpp
+    src/app/mainwindow.cpp
+    # common（纯头文件也列进来：CLion 按所属 target 的 include 路径分析它，否则 qtcompat.h 里的 Qt 类会被标红）
+    src/common/logger.cpp
+    src/common/hwaccel.cpp
+    src/common/framequeue.h
+    src/common/qtcompat.h
+    src/common/timeutil.h
+    # player
+    src/player/playercontroller.cpp
+    src/player/demuxthread.cpp
+    src/player/videodecodethread.cpp
+    src/player/audiodecodethread.cpp
+    src/player/videorenderer.cpp
+    src/player/avsync.cpp
+    src/player/localrecorder.cpp
+    # filter
+    src/filter/filtergraph.cpp
+    src/filter/filterpanel.cpp
+    # streaming
+    src/streaming/streamcontroller.cpp
+    src/streaming/streamconfigdialog.cpp
+    src/streaming/streampipeline.cpp
+    src/streaming/streamdecoder.cpp
+    src/streaming/encodethread.cpp
+    src/streaming/audioencodethread.cpp
+    src/streaming/muxthread.cpp
+    src/streaming/mpegtsserver.cpp
+    src/streaming/httpflvserver.cpp
+    # editor
+    src/editor/timeline.cpp
+    src/editor/thumbnailextractor.cpp
+    src/editor/browseclipper.cpp
+    src/editor/segmentclipper.cpp
+    src/editor/exportworker.cpp
+    # merge
+    src/merge/mergeworker.cpp
+    src/merge/mergepanel.cpp
+    src/merge/concatdemuxer.cpp
+    src/merge/concatfilter.cpp
+    src/merge/audiomixworker.cpp
+    src/merge/audiomixpanel.cpp
+    src/merge/audiopreviewwindow.cpp
 )
 
-
+# .ui 和 .cpp 放在同一模块目录，AUTOUIC 默认就能找到；mainwindow.ui 里引用的自定义控件头文件靠下面的 include 路径
 target_include_directories(RambosPlayer PRIVATE
     ${FFMPEG_INCLUDE_DIRS}
-    src/
+    ${RAMBOS_INCLUDE_DIRS}
 )
 
 target_link_libraries(RambosPlayer PRIVATE
@@ -145,7 +168,7 @@ if(NOT WIN32)
     # RK3588 上由 scripts/rk3588/run_on_board.sh 一起推到板子（Windows 由 release/package.ps1 打包时复制）
     add_custom_command(TARGET RambosPlayer POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/src/mpegts.min.js"
+            "${CMAKE_SOURCE_DIR}/src/resources/mpegts.min.js"
             "${CMAKE_SOURCE_DIR}/release/flv.min.js"
             "$<TARGET_FILE_DIR:RambosPlayer>")
 endif()

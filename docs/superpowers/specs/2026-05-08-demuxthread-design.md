@@ -1,7 +1,7 @@
 # DemuxThread 设计文档
 
 **日期：** 2026-05-08
-**范围：** Task 4 — `src/demuxthread.h/.cpp` + `tests/tst_demuxthread.cpp`
+**范围：** Task 4 — `src/player/demuxthread.h/.cpp` + `tests/tst_demuxthread.cpp`
 
 ---
 

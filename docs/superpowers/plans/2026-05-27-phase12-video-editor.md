@@ -10,16 +10,16 @@
 
 | 文件 | 操作 | 说明 |
 |------|------|------|
-| `src/timeline.h/.cpp` | 修改 | 支持多段区间（多段剪切模式）、增加底部导轨显示已标记区间 |
-| `src/browseclipper.h/.cpp` | **新建** | 浏览剪切控制器 |
-| `src/segmentclipper.h/.cpp` | **新建** | 多段剪切控制器 |
-| `src/mergeworker.h/.cpp` | **新建** | 合并任务执行线程（统一入口） |
-| `src/concatdemuxer.h/.cpp` | **新建** | 同参数视频拼接（concat demuxer） |
-| `src/concatfilter.h/.cpp` | **新建** | 异参数视频拼接（concat filter） |
+| `src/editor/timeline.h/.cpp` | 修改 | 支持多段区间（多段剪切模式）、增加底部导轨显示已标记区间 |
+| `src/editor/browseclipper.h/.cpp` | **新建** | 浏览剪切控制器 |
+| `src/editor/segmentclipper.h/.cpp` | **新建** | 多段剪切控制器 |
+| `src/merge/mergeworker.h/.cpp` | **新建** | 合并任务执行线程（统一入口） |
+| `src/merge/concatdemuxer.h/.cpp` | **新建** | 同参数视频拼接（concat demuxer） |
+| `src/merge/concatfilter.h/.cpp` | **新建** | 异参数视频拼接（concat filter） |
 | `src/audiomixer.h/.cpp` | **新建** | 音频混音（amix filter） |
 | `src/simplemuxer.h/.cpp` | **新建** | 音视频混流（独立视频+独立音频合成） |
-| `src/mergepanel.h/.cpp/.ui` | **新建** | 合并配置面板 |
-| `src/mainwindow.h/.cpp` | 修改 | 菜单入口、模式切换 |
+| `src/merge/mergepanel.h/.cpp/.ui` | **新建** | 合并配置面板 |
+| `src/app/mainwindow.h/.cpp` | 修改 | 菜单入口、模式切换 |
 | `RambosPlayer.pro` / `CMakeLists.txt` | 修改 | 新增源文件 |
 
 ---

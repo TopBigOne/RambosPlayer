@@ -73,14 +73,14 @@ DemuxThread
 
 `EncodeThread` 和 `AudioEncodeThread` 已完整实现，直接复用：
 
-**EncodeThread** (`src/encodethread.h/.cpp`)
+**EncodeThread** (`src/streaming/encodethread.h/.cpp`)
 - 输入：`FrameQueue<AVFrame*>`（原始 YUV/BGR 帧）
 - 输出：`FrameQueue<AVPacket*>`（H.264 编码包），支持 fan-out 多队列
 - 编码器选择：h264_nvenc → libx264 → libopenh264 → 通用 H.264
 - 现有配置：`gop_size=fps`, `max_b_frames=0`, `preset=p4`, `tune=ll`, `zerolatency=1`
 - **改动**：`gop_size` 改为 `fps × gopSeconds`（可配置，默认 0.5s），暴露 `setGopSize(int)` 接口
 
-**AudioEncodeThread** (`src/audioencodethread.h/.cpp`)
+**AudioEncodeThread** (`src/streaming/audioencodethread.h/.cpp`)
 - 输入：`FrameQueue<AVFrame*>`（原始 PCM 帧）
 - 输出：`FrameQueue<AVPacket*>`（AAC 编码包），支持 fan-out
 - 编码器：AAC-LC，`AV_CODEC_FLAG_GLOBAL_HEADER`
@@ -90,7 +90,7 @@ DemuxThread
 
 封装完整推流管线，管理解码+编码线程生命周期。
 
-**文件**：`src/streampipeline.h/.cpp`（新增）
+**文件**：`src/streaming/streampipeline.h/.cpp`（新增）
 
 ```
 class StreamPipeline : public QObject {
@@ -123,7 +123,7 @@ class StreamPipeline : public QObject {
 
 **方案**：在现有 `HttpFlvServer` 基础上改造，支持 MPEG-TS 输出。
 
-**文件**：`src/mpegtsserver.h/.cpp`（新增，从 HttpFlvServer 分支）
+**文件**：`src/streaming/mpegtsserver.h/.cpp`（新增，从 HttpFlvServer 分支）
 
 **与 HttpFlvServer 的关键差异**：
 
@@ -199,24 +199,24 @@ mpegts.createPlayer({
 
 | 文件 | 说明 |
 |------|------|
-| `src/streampipeline.h` | 推流编解码管线，管理解码+编码线程 |
-| `src/streampipeline.cpp` | 同上实现 |
-| `src/mpegtsserver.h` | MPEG-TS HTTP 广播服务器（类 HttpFlvServer） |
-| `src/mpegtsserver.cpp` | 同上实现 |
+| `src/streaming/streampipeline.h` | 推流编解码管线，管理解码+编码线程 |
+| `src/streaming/streampipeline.cpp` | 同上实现 |
+| `src/streaming/mpegtsserver.h` | MPEG-TS HTTP 广播服务器（类 HttpFlvServer） |
+| `src/streaming/mpegtsserver.cpp` | 同上实现 |
 
 ### 修改文件
 
 | 文件 | 改动 |
 |------|------|
-| `src/encodethread.h` | 新增 `setGopSize(int)`, `setBitrate(int)`, `reset()` |
-| `src/encodethread.cpp` | `gop_size` 改为参数化；新增 `reset()` 重建编码器 |
-| `src/streamcontroller.h` | 新增 `StreamPipeline` 成员；HttpFlv 目标改用 `MpegTsServer` |
-| `src/streamcontroller.cpp` | 创建 `StreamPipeline` 替代直连 HttpFlvServer 队列 |
-| `src/mainwindow.cpp` | `startStreaming()` 传递 fps/gopSeconds 配置；注册 encoded 队列到 DemuxThread |
-| `src/streamconfigdialog.cpp` | 新增高级选项（GOP 秒数、编码器选择、码率） |
-| `src/streamconfigdialog.h` | 同上 |
-| `src/playercontroller.h` | 新增 `videoFps()` 获取源视频帧率接口 |
-| `src/playercontroller.cpp` | 实现 `videoFps()` |
+| `src/streaming/encodethread.h` | 新增 `setGopSize(int)`, `setBitrate(int)`, `reset()` |
+| `src/streaming/encodethread.cpp` | `gop_size` 改为参数化；新增 `reset()` 重建编码器 |
+| `src/streaming/streamcontroller.h` | 新增 `StreamPipeline` 成员；HttpFlv 目标改用 `MpegTsServer` |
+| `src/streaming/streamcontroller.cpp` | 创建 `StreamPipeline` 替代直连 HttpFlvServer 队列 |
+| `src/app/mainwindow.cpp` | `startStreaming()` 传递 fps/gopSeconds 配置；注册 encoded 队列到 DemuxThread |
+| `src/streaming/streamconfigdialog.cpp` | 新增高级选项（GOP 秒数、编码器选择、码率） |
+| `src/streaming/streamconfigdialog.h` | 同上 |
+| `src/player/playercontroller.h` | 新增 `videoFps()` 获取源视频帧率接口 |
+| `src/player/playercontroller.cpp` | 实现 `videoFps()` |
 | `RambosPlayer.pro` | 添加新文件到 SOURCES/HEADERS |
 
 ### 不影响文件

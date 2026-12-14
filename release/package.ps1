@@ -84,7 +84,7 @@ if (-not (Test-Path $mpegtsJs)) {
     $mpegtsJs = "$ProjectRoot\build\Release\mpegts.min.js"
 }
 if (-not (Test-Path $mpegtsJs)) {
-    $mpegtsJs = "$ProjectRoot\src\mpegts.min.js"
+    $mpegtsJs = "$ProjectRoot\src\resources\mpegts.min.js"
 }
 if (Test-Path $mpegtsJs) {
     Log "Copying mpegts.min.js..."

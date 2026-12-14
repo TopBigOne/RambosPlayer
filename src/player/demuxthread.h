@@ -1,4 +1,4 @@
-// src/demuxthread.h
+// src/player/demuxthread.h
 #pragma once
 #include <QThread>
 #include <QMutex>

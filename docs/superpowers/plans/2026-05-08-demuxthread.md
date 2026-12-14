@@ -14,8 +14,8 @@
 
 | 文件 | 操作 | 职责 |
 |------|------|------|
-| `src/demuxthread.h` | 新建 | 类声明、成员变量、公共接口 |
-| `src/demuxthread.cpp` | 新建 | open/stop/seek/run/handleSeek 实现 |
+| `src/player/demuxthread.h` | 新建 | 类声明、成员变量、公共接口 |
+| `src/player/demuxthread.cpp` | 新建 | open/stop/seek/run/handleSeek 实现 |
 | `tests/tst_demuxthread.cpp` | 新建 | 三个单元测试用例 |
 | `tests/data/sample.mp4` | 生成 | 2 秒测试视频（ffmpeg 命令生成） |
 
@@ -130,12 +130,12 @@ cmake --build build --config Debug --target TstDemuxThread 2>&1 | Select-String 
 ## Task 3: 实现头文件
 
 **Files:**
-- Create: `src/demuxthread.h`
+- Create: `src/player/demuxthread.h`
 
 - [ ] **Step 1: 创建头文件**
 
 ```cpp
-// src/demuxthread.h
+// src/player/demuxthread.h
 #pragma once
 #include <QThread>
 #include <atomic>
@@ -186,12 +186,12 @@ private:
 ## Task 4: 实现源文件
 
 **Files:**
-- Create: `src/demuxthread.cpp`
+- Create: `src/player/demuxthread.cpp`
 
 - [ ] **Step 1: 创建源文件**
 
 ```cpp
-// src/demuxthread.cpp
+// src/player/demuxthread.cpp
 #include "demuxthread.h"
 
 extern "C" {
@@ -323,12 +323,12 @@ Totals: 3 passed, 0 failed, 0 skipped
 git status
 ```
 
-期望：看到 `src/demuxthread.h`、`src/demuxthread.cpp`、`tests/tst_demuxthread.cpp`、`tests/data/sample.mp4` 为未追踪或已修改状态。
+期望：看到 `src/player/demuxthread.h`、`src/player/demuxthread.cpp`、`tests/tst_demuxthread.cpp`、`tests/data/sample.mp4` 为未追踪或已修改状态。
 
 - [ ] **Step 2: 暂存并提交**
 
 ```powershell
-git add src/demuxthread.h src/demuxthread.cpp tests/tst_demuxthread.cpp tests/data/sample.mp4
+git add src/player/demuxthread.h src/player/demuxthread.cpp tests/tst_demuxthread.cpp tests/data/sample.mp4
 git commit -m "feat: Task 4 DemuxThread 解复用线程（TDD）"
 ```
 

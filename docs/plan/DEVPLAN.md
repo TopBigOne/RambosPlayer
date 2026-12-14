@@ -34,7 +34,7 @@
 
 - [x] 创建 `CMakeLists.txt`，配置 Qt5 模块（`Core Gui Widgets Multimedia`）、C++17、vcpkg toolchain 和 FFmpeg
 - [x] 创建 `CMakePresets.json`，preset `default` 指定 VS2017 x64 生成器和 vcpkg toolchain
-- [x] 创建 `src/main.cpp`，`QApplication` + 空 `QMainWindow` 显示窗口
+- [x] 创建 `src/app/main.cpp`，`QApplication` + 空 `QMainWindow` 显示窗口
 - [x] 创建 `tests/CMakeLists.txt`，封装 `add_qt_test` helper，`enable_testing()` 就位
 - [x] `cmake --preset default && cmake --build build --config Debug` → 0 error
 - [x] `git commit -m "chore: 项目脚手架"`
@@ -49,7 +49,7 @@
 
 ### Task 2 — FrameQueue（线程安全模板队列）✅
 
-- [x] 创建 `src/framequeue.h`，实现 `push` / `tryPop` / `clear` / `abort` / `reset` / `size`
+- [x] 创建 `src/common/framequeue.h`，实现 `push` / `tryPop` / `clear` / `abort` / `reset` / `size`
 - [x] 创建 `tests/tst_framequeue.cpp`，覆盖：单线程推取、超时返回 false、达到上限时阻塞、`abort` 解锁等待线程、`clear` 后 size
   为 0
 - [x] 运行 `TstFrameQueue.exe`，全部 PASS（7 passed, 0 failed）
@@ -57,7 +57,7 @@
 
 ### Task 3 — AVSync（音频时钟）✅
 
-- [x] 创建 `src/avsync.h` / `src/avsync.cpp`，实现 `setAudioClock` / `audioClock` / `videoDelay`
+- [x] 创建 `src/player/avsync.h` / `src/player/avsync.cpp`，实现 `setAudioClock` / `audioClock` / `videoDelay`
     - `videoDelay(pts)`：视频领先 → 返回等待毫秒数；落后超过 400 ms → 返回 0（丢帧）
 - [x] 创建 `tests/tst_avsync.cpp`，覆盖：默认时钟为负、set/get 精度、同步时延迟≈0、领先 200 ms 时延迟≈200、落后 500 ms 时延迟=0
 - [x] 运行 `TstAVSync.exe`，全部 PASS（7 passed, 0 failed）
@@ -79,7 +79,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
        -c:v libx264 -c:a aac -shortest tests/data/sample.mp4
 ```
 
-- [x] 创建 `src/demuxthread.h` / `src/demuxthread.cpp`
+- [x] 创建 `src/player/demuxthread.h` / `src/player/demuxthread.cpp`
     - `open(path, videoQueue, audioQueue)` → bool
     - `run()` 循环：`av_read_frame` → 按 stream_index 克隆包推入对应队列
     - `stop()` 设 abort 标志并 abort 两条队列
@@ -99,7 +99,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 ### Task 5 — VideoDecodeThread
 
-- [x] 创建 `src/videodecodethread.h` / `src/videodecodethread.cpp`
+- [x] 创建 `src/player/videodecodethread.h` / `src/player/videodecodethread.cpp`
     - `init(AVCodecParameters*)` 打开解码器
     - `run()` 循环：从输入包队列取包 → `avcodec_send_packet` / `avcodec_receive_frame` → clone 后推入帧队列
     - `flush()` 在 seek 后调用，清空解码器缓冲和输出队列
@@ -109,7 +109,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 ### Task 6 — AudioDecodeThread
 
-- [x] 创建 `src/audiodecodethread.h` / `src/audiodecodethread.cpp`
+- [x] 创建 `src/player/audiodecodethread.h` / `src/player/audiodecodethread.cpp`
     - `init(AVCodecParameters*, AVRational timeBase, AVSync*)` 打开解码器 + 初始化 `SwrContext`（目标：S16 Stereo 44100）+
       创建 `QAudioOutput`
     - `run()` 循环：解码 → `swr_convert` → `QIODevice::write(PCM)` → 更新 `sync_->setAudioClock(pts)`
@@ -126,7 +126,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 **目标：** `VideoRenderer` 以音频时钟为基准定时渲染帧，视频不撕裂不跳帧。
 
-- [x] 创建 `src/videorenderer.h` / `src/videorenderer.cpp`
+- [x] 创建 `src/player/videorenderer.h` / `src/player/videorenderer.cpp`
     - 继承 `QWidget`，`setAttribute(Qt::WA_OpaquePaintEvent)`
     - `init(width, height, timeBase, AVSync*, FrameQueue<AVFrame*>*)` 初始化 `SwsContext`（YUV420P → RGB32）和 `QImage`
     - `QTimer`（1 ms）触发 `onTimer()`：从队列 `tryPop`（超时 0）→ 调用 `sync_->videoDelay(pts)` → 领先则 `push` 回队列等下次，
@@ -144,12 +144,12 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 **目标：** 带进度条、音量滑块、全屏的完整播放器交付。
 
-- [x] 创建 `src/playercontroller.h` / `src/playercontroller.cpp`
+- [x] 创建 `src/player/playercontroller.h` / `src/player/playercontroller.cpp`
     - 持有并管理全部组件的生命周期：`DemuxThread`、`VideoDecodeThread`、`AudioDecodeThread`、三条队列、`AVSync`
     - 对外接口：`open(path)` / `play()` / `pause()` / `stop()` / `seek(seconds)` / `setVolume(float)`
     - 信号：`durationChanged(int64_t ms)` / `positionChanged(int64_t ms)`（100 ms `QTimer` 轮询音频时钟）/
       `playbackFinished()`
-- [x] 创建 `src/mainwindow.h` / `src/mainwindow.cpp` / `src/mainwindow.ui`
+- [x] 创建 `src/app/mainwindow.h` / `src/app/mainwindow.cpp` / `src/app/mainwindow.ui`
     - `VideoRenderer` 作为 `centralWidget`
     - 底部控制栏：`playPauseBtn`、`progressSlider`（range 0–1000）、`volumeSlider`（0–100）、`timeLabel`
     - 菜单：文件 → 打开（`QFileDialog`）
@@ -178,7 +178,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 ### Task 11 — HWAccel 封装
 
-- [x] 创建 `src/hwaccel.h` / `src/hwaccel.cpp`，封装 `av_hwdevice_ctx_create(AV_HWDEVICE_TYPE_D3D11VA)`
+- [x] 创建 `src/common/hwaccel.h` / `src/common/hwaccel.cpp`，封装 `av_hwdevice_ctx_create(AV_HWDEVICE_TYPE_D3D11VA)`
 
 ### Task 12 — VideoDecodeThread 硬解集成
 
@@ -202,7 +202,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 ### Task 14 — FilterGraph 封装（TDD）✅
 
-- [x] 创建 `src/filtergraph.h` / `src/filtergraph.cpp`
+- [x] 创建 `src/filter/filtergraph.h` / `src/filter/filtergraph.cpp`
     - `init(width, height, pixFmt, AVRational timeBase, const QString& filterStr)` → `avfilter_graph_parse_ptr`
     - `process(AVFrame* in, AVFrame* out)` → `av_buffersrc_add_frame` / `av_buffersink_get_frame`
     - `rebuild(const QString& newFilterStr)` 重建滤镜图（用于实时调参）
@@ -215,7 +215,7 @@ ffmpeg -f lavfi -i "testsrc=duration=2:size=320x240:rate=25" \
 
 ### Task 16 — FilterPanel UI + 集成验证 ✅
 
-- [x] 创建 `src/filterpanel.h` / `src/filterpanel.cpp` / `src/filterpanel.ui`（`QWidget`，挂在 `QDockWidget` 中）
+- [x] 创建 `src/filter/filterpanel.h` / `src/filter/filterpanel.cpp` / `src/filter/filterpanel.ui`（`QWidget`，挂在 `QDockWidget` 中）
     - 亮度滑块 → `hue=b=<v>`（范围 -1.0..1.0）
     - 对比度滑块 → `colorbalance=rm=<v>:gm=<v>:bm=<v>`（范围 -1.0..1.0）
     - 饱和度滑块 → `hue=s=<v>`（范围 0.0..3.0）
@@ -252,7 +252,7 @@ AudioDecodeThread → QAudioOutput（不变）                          │
 ### Task 18 — VideoEncodeThread fan-out / AudioEncodeThread（新建）
 
 - [x] `EncodeThread` 将单路输出改为 `vector` fan-out（clone 推多路）
-- [x] 新建 `src/audioencodethread.h/.cpp`
+- [x] 新建 `src/streaming/audioencodethread.h/.cpp`
     - `init(sampleRate, channels, bitrate)` 打开 AAC 编码器
     - 内部 `SwrContext`（任意格式 → fltp）+ `AVAudioFifo`（缓冲至 1024 samples）
     - fan-out：编码包 clone 推入所有输出队列
@@ -269,7 +269,7 @@ AudioDecodeThread → QAudioOutput（不变）                          │
 
 - [x] `StreamController` 删除 CaptureThread，管理多路 `MuxThread`（vector + 独立音视频队列 fan-out）
 - [x] `PlayerController` 新增 `setRestreamVideoQueue()` / `setRestreamAudioQueue()` / 视频参数 getter
-- [x] 新建 `src/streamconfigdialog.h/.cpp`：三个可勾选场景（直播平台/局域网/本地录制），`QSettings` 持久化
+- [x] 新建 `src/streaming/streamconfigdialog.h/.cpp`：三个可勾选场景（直播平台/局域网/本地录制），`QSettings` 持久化
 - [x] `MainWindow::onStreamStart()` 接入新接口；播放结束自动停止推流
 - [x] 端对端验收：本地 FLV / RTMP（SRS）/ SRT 三种场景全部验证
     - RTMP 推本地 SRS：`ffplay -fflags nobuffer -flags low_delay rtmp://127.0.0.1/live/livestream` 正常播放，seek
@@ -326,12 +326,12 @@ AudioDecodeThread → QAudioOutput（不变）                          │
 
 ### Task 21 — ThumbnailExtractor
 
-- [x] 创建 `src/thumbnailextractor.h` / `src/thumbnailextractor.cpp`
+- [x] 创建 `src/editor/thumbnailextractor.h` / `src/editor/thumbnailextractor.cpp`
     - `extract(path, count)` → `QList<QImage>`，解码 count 个均匀分布的关键帧
 
 ### Task 22 — Timeline QWidget
 
-- [x] 创建 `src/timeline.h` / `src/timeline.cpp`（`QWidget` 子类）
+- [x] 创建 `src/editor/timeline.h` / `src/editor/timeline.cpp`（`QWidget` 子类）
     - 绘制时间轴刻度（`paintEvent`），自适应间距
     - 绘制视频缩略图轨道（从 `ThumbnailExtractor` 取 `QImage`）
     - 左右剪辑把手可拖拽（`mousePressEvent` / `mouseMoveEvent`），拖拽后发 `trimPointChanged(in, out)` 信号
@@ -339,7 +339,7 @@ AudioDecodeThread → QAudioOutput（不变）                          │
 
 ### Task 23 — ExportWorker
 
-- [x] 创建 `src/exportworker.h` / `src/exportworker.cpp`
+- [x] 创建 `src/editor/exportworker.h` / `src/editor/exportworker.cpp`
     - `-c copy` 无损剪切：av_seek_frame 到入口 → 等所有视频流关键帧就绪 → PTS 归零 → av_interleaved_write_frame →
       av_write_trailer
     - 音视频同步启动，关键帧不丢失
@@ -367,20 +367,20 @@ AudioDecodeThread → QAudioOutput（不变）                          │
 
 ### Phase B — StreamDecoder（推流专用解码）✅
 
-- [x] 新建 `src/streamdecoder.h/.cpp`：视频/音频通用解码线程
+- [x] 新建 `src/streaming/streamdecoder.h/.cpp`：视频/音频通用解码线程
     - 正确处理 nullptr sentinel（调用 `avcodec_flush_buffers` 而非发送 EOF）
     - 无 QAudioOutput / AVSync / FilterGraph，仅解码推帧
 
 ### Phase C — StreamPipeline（管线封装）✅
 
-- [x] 新建 `src/streampipeline.h/.cpp`：管理 4 线程（视频解码+编码、音频解码+编码）+ 6 队列
+- [x] 新建 `src/streaming/streampipeline.h/.cpp`：管理 4 线程（视频解码+编码、音频解码+编码）+ 6 队列
     - 连接：`streamVideoInQ_` → StreamDecoder → `rawVideoQ_` → EncodeThread → `encodedVideoQ_`
     - 连接：`streamAudioInQ_` → StreamDecoder → `rawAudioQ_` → AudioEncodeThread → `encodedAudioQ_`
     - GOP = fps × gopSeconds（最小 1 帧）
 
 ### Phase D — MpegTsServer ✅
 
-- [x] 新建 `src/mpegtsserver.h/.cpp`：HTTP MPEG-TS 流媒体服务器
+- [x] 新建 `src/streaming/mpegtsserver.h/.cpp`：HTTP MPEG-TS 流媒体服务器
     - mpegts muxer + 自定义 avio 广播
     - late-join：发送 `headerBytes_`（PAT/PMT）+ `segmentBytes_`（最近关键帧起）
     - 内嵌播放页：mpegts.js + `liveBufferLatencyChasing=true`
@@ -542,13 +542,14 @@ MSVC 编译不受影响（所有改动均向后兼容或受 `CMAKE_CROSSCOMPILIN
 
 **目标：** 日常开发改到 Mac 上原生编译运行（Qt 6），同一套代码交叉编译到正点原子 ATK-DLRK3588 板子（Qt 5.15.8 + ffmpeg-rockchip 7.0），Windows（Qt 5.14）保持可编译。
 
-- [x] `src/qtcompat.h`：Qt 5 / Qt 6 差异 API 集中封装（`QAudioSink` / `QAudioSource` / `QAudioDevice` 别名、`QMediaPlayer` 音频输出 / 源 / 音量 / 状态信号、`QTextStream` 编码、`globalPos`），业务代码不写 `#if QT_VERSION`
+- [x] `src/common/qtcompat.h`：Qt 5 / Qt 6 差异 API 集中封装（`QAudioSink` / `QAudioSource` / `QAudioDevice` 别名、`QMediaPlayer` 音频输出 / 源 / 音量 / 状态信号、`QTextStream` 编码、`globalPos`），业务代码不写 `#if QT_VERSION`
 - [x] CMake：`find_package(QT NAMES Qt6 Qt5)` + `Qt${QT_VERSION_MAJOR}::Xxx`；新增 preset `mac`（`build-mac/`）及测试 preset；`rambos_qt_framework_headers()` 解决 CLion 解析 Homebrew Qt framework 头文件标红（#056）
 - [x] `scripts/macos/build_ffmpeg_mac.sh`：FFmpeg 7.0（VideoToolbox + x264 + OpenSSL 3 + SRT）编到 `~/mac-deps/ffmpeg7`
 - [x] RK3588：preset `rk3588-mac` / `rk3588-linux`、glibc 2.37 兼容、`scripts/rk3588/run_on_board.sh` 部署 / 运行 / 上板测试；rkmpp 打不开时回退软解（#053）
 - [x] Logger：非 Windows 平台注册致命信号处理器，崩溃时日志末尾写调用栈（板子用 addr2line 还原）
 - [x] 测试：ctest 工作目录统一为项目根（#055）、修复 TstSeekRecord 从未执行的 initTestCase（#054）
 - [x] 文档：`docs/` 按 plan / design / retrospective / interview / guide / diagrams 分类
+- [x] 源码：`src/` 按功能模块分目录（app / common / player / filter / streaming / editor / merge / resources），各模块目录加入 include 路径，`#include` 不变
 
 **验收：** Mac `cmake --build --preset mac` 编译运行正常、7 个单元测试 6 个通过（TstSeekRecord 断言与 LocalRecorder 设计矛盾，见 #054 待办）；`cmake --build --preset rk3588-mac` 编译通过、板子上测试结果一致、无 `GLIBC_2.38` 符号。
 

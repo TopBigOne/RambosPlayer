@@ -15,7 +15,7 @@
 
 ## 组件
 
-### FilterGraph (`src/filtergraph.h/.cpp`)
+### FilterGraph (`src/filter/filtergraph.h/.cpp`)
 
 封装 libavfilter，对外三个接口：
 
@@ -61,7 +61,7 @@ void setWatermark(const QString& path);
 void setFilterEnabled(bool on);
 ```
 
-### FilterPanel (`src/filterpanel.h/.cpp/.ui`)
+### FilterPanel (`src/filter/filterpanel.h/.cpp/.ui`)
 
 QDockWidget，所有控件在 .ui 中绘制：
 

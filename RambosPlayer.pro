@@ -40,90 +40,91 @@ CONFIG(debug, debug|release) {
 # 确保输出目录存在（目录不存在时链接器报错）
 QMAKE_PRE_LINK = cmd /c if not exist \"$$shell_path($$DESTDIR)\" mkdir \"$$shell_path($$DESTDIR)\"
 
-INCLUDEPATH += src/
+# 源码按功能模块分目录（见 CMakeLists.txt 的说明），各模块目录都加进 include 路径，#include 不带目录前缀
+INCLUDEPATH += src/app src/common src/player src/filter src/streaming src/editor src/merge
 
 SOURCES += \
-    src/main.cpp \
-    src/logger.cpp \
-    src/avsync.cpp \
-    src/demuxthread.cpp \
-    src/hwaccel.cpp \
-    src/filtergraph.cpp \
-    src/videodecodethread.cpp \
-    src/audiodecodethread.cpp \
-    src/videorenderer.cpp \
-    src/playercontroller.cpp \
-    src/mainwindow.cpp \
-    src/filterpanel.cpp \
-    src/encodethread.cpp \
-    src/audioencodethread.cpp \
-    src/muxthread.cpp \
-    src/streamcontroller.cpp \
-    src/streamconfigdialog.cpp \
-    src/localrecorder.cpp \
-    src/thumbnailextractor.cpp \
-    src/browseclipper.cpp \
-    src/segmentclipper.cpp \
-    src/timeline.cpp \
-    src/exportworker.cpp \
-    src/httpflvserver.cpp \
-    src/streamdecoder.cpp \
-    src/streampipeline.cpp \
-    src/mpegtsserver.cpp \
-    src/concatdemuxer.cpp \
-    src/concatfilter.cpp \
-    src/mergeworker.cpp \
-    src/mergepanel.cpp \
-    src/audiomixworker.cpp \
-    src/audiomixpanel.cpp \
-    src/audiopreviewwindow.cpp
+    src/app/main.cpp \
+    src/common/logger.cpp \
+    src/player/avsync.cpp \
+    src/player/demuxthread.cpp \
+    src/common/hwaccel.cpp \
+    src/filter/filtergraph.cpp \
+    src/player/videodecodethread.cpp \
+    src/player/audiodecodethread.cpp \
+    src/player/videorenderer.cpp \
+    src/player/playercontroller.cpp \
+    src/app/mainwindow.cpp \
+    src/filter/filterpanel.cpp \
+    src/streaming/encodethread.cpp \
+    src/streaming/audioencodethread.cpp \
+    src/streaming/muxthread.cpp \
+    src/streaming/streamcontroller.cpp \
+    src/streaming/streamconfigdialog.cpp \
+    src/player/localrecorder.cpp \
+    src/editor/thumbnailextractor.cpp \
+    src/editor/browseclipper.cpp \
+    src/editor/segmentclipper.cpp \
+    src/editor/timeline.cpp \
+    src/editor/exportworker.cpp \
+    src/streaming/httpflvserver.cpp \
+    src/streaming/streamdecoder.cpp \
+    src/streaming/streampipeline.cpp \
+    src/streaming/mpegtsserver.cpp \
+    src/merge/concatdemuxer.cpp \
+    src/merge/concatfilter.cpp \
+    src/merge/mergeworker.cpp \
+    src/merge/mergepanel.cpp \
+    src/merge/audiomixworker.cpp \
+    src/merge/audiomixpanel.cpp \
+    src/merge/audiopreviewwindow.cpp
 
 HEADERS += \
-    src/framequeue.h \
-    src/qtcompat.h \
-    src/timeutil.h \
-    src/avsync.h \
-    src/logger.h \
-    src/hwaccel.h \
-    src/filtergraph.h \
-    src/demuxthread.h \
-    src/videodecodethread.h \
-    src/audiodecodethread.h \
-    src/videorenderer.h \
-    src/playercontroller.h \
-    src/mainwindow.h \
-    src/filterpanel.h \
-    src/encodethread.h \
-    src/audioencodethread.h \
-    src/muxthread.h \
-    src/streamcontroller.h \
-    src/streamconfigdialog.h \
-    src/localrecorder.h \
-    src/thumbnailextractor.h \
-    src/browseclipper.h \
-    src/segmentclipper.h \
-    src/timeline.h \
-    src/exportworker.h \
-    src/httpflvserver.h \
-    src/streamdecoder.h \
-    src/streampipeline.h \
-    src/mpegtsserver.h \
-    src/concatdemuxer.h \
-    src/concatfilter.h \
-    src/mergeworker.h \
-    src/mergepanel.h \
-    src/audiomixworker.h \
-    src/audiomixpanel.h \
-    src/audiopreviewwindow.h
+    src/common/framequeue.h \
+    src/common/qtcompat.h \
+    src/common/timeutil.h \
+    src/player/avsync.h \
+    src/common/logger.h \
+    src/common/hwaccel.h \
+    src/filter/filtergraph.h \
+    src/player/demuxthread.h \
+    src/player/videodecodethread.h \
+    src/player/audiodecodethread.h \
+    src/player/videorenderer.h \
+    src/player/playercontroller.h \
+    src/app/mainwindow.h \
+    src/filter/filterpanel.h \
+    src/streaming/encodethread.h \
+    src/streaming/audioencodethread.h \
+    src/streaming/muxthread.h \
+    src/streaming/streamcontroller.h \
+    src/streaming/streamconfigdialog.h \
+    src/player/localrecorder.h \
+    src/editor/thumbnailextractor.h \
+    src/editor/browseclipper.h \
+    src/editor/segmentclipper.h \
+    src/editor/timeline.h \
+    src/editor/exportworker.h \
+    src/streaming/httpflvserver.h \
+    src/streaming/streamdecoder.h \
+    src/streaming/streampipeline.h \
+    src/streaming/mpegtsserver.h \
+    src/merge/concatdemuxer.h \
+    src/merge/concatfilter.h \
+    src/merge/mergeworker.h \
+    src/merge/mergepanel.h \
+    src/merge/audiomixworker.h \
+    src/merge/audiomixpanel.h \
+    src/merge/audiopreviewwindow.h
 
 FORMS += \
-    src/mainwindow.ui \
-    src/filterpanel.ui \
-    src/audiomixpanel.ui \
-    src/mergepanel.ui
+    src/app/mainwindow.ui \
+    src/filter/filterpanel.ui \
+    src/merge/audiomixpanel.ui \
+    src/merge/mergepanel.ui
 
 RESOURCES += \
-    src/resources.qrc
+    src/resources/resources.qrc
 
 # 构建后自动将 FFmpeg DLL 复制到 exe 目录（DESTDIR 固定，xcopy 可靠触发）
 win32 {

@@ -18,7 +18,7 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 - **头文件私有成员注释**：`private:` 区块中每个成员变量必须有行尾注释，说明其用途。
 - **源文件函数注释**：每个函数定义前必须有一行或多行中文注释，说明该函数的职责与关键行为（非显而易见的逻辑需说明原因）。
 - **新增源文件同步 .pro**：每次新增 `.cpp`、`.h` 或 `.ui` 文件时，必须同步更新 `RambosPlayer.pro` 的 `SOURCES`、`HEADERS` 或 `FORMS` 对应列表，保持 qmake 构建与 CMake 一致。（`.pro` 只用于 Windows qmake，Mac 和 RK3588 只走 CMake，但两边的文件列表仍要一致。）
-- **Qt 5 / Qt 6 兼容**：Mac 用 Qt 6，板子 Qt 5.15、Windows Qt 5.14。Qt 5/6 有差异的 API（QtMultimedia 的音频输出 / 录音 / 设备、`QMediaPlayer`、`QTextStream::setCodec`、`QMouseEvent::globalPos` 等）一律经 `src/qtcompat.h` 的别名和函数调用，业务代码里不直接写 `#if QT_VERSION`；CMake 里写 `Qt${QT_VERSION_MAJOR}::Xxx`（Qt 5.14 不支持无版本号的 `Qt::Xxx`）。注意 Qt 6 的 `QAudioOutput` 和 Qt 5 的是两个不同的类，Qt 6 的 `QMediaPlayer` 必须先 `qtcompat::setupPlayer()` 否则没声音。
+- **Qt 5 / Qt 6 兼容**：Mac 用 Qt 6，板子 Qt 5.15、Windows Qt 5.14。Qt 5/6 有差异的 API（QtMultimedia 的音频输出 / 录音 / 设备、`QMediaPlayer`、`QTextStream::setCodec`、`QMouseEvent::globalPos` 等）一律经 `src/common/qtcompat.h` 的别名和函数调用，业务代码里不直接写 `#if QT_VERSION`；CMake 里写 `Qt${QT_VERSION_MAJOR}::Xxx`（Qt 5.14 不支持无版本号的 `Qt::Xxx`）。注意 Qt 6 的 `QAudioOutput` 和 Qt 5 的是两个不同的类，Qt 6 的 `QMediaPlayer` 必须先 `qtcompat::setupPlayer()` 否则没声音。
 - **平台相关代码**：Windows 专用代码用 `#ifdef Q_OS_WIN` / `_WIN32` 隔离，RK3588（Linux）专用代码用 `#ifndef _WIN32` 或 `Q_OS_LINUX`，macOS 专用用 `Q_OS_MACOS`；改动后 Mac 和 RK3588 都要编译通过（`cmake --build --preset mac` + `cmake --build --preset rk3588-mac`）。RK3588 上没有 D3D11VA / nvenc，硬解用 `h264_rkmpp` / `hevc_rkmpp`（输出 `AV_PIX_FMT_DRM_PRIME`），硬编用 `h264_rkmpp`。
 - **Bug 修复记录**：开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/plan/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
 - **崩溃排查**：程序崩溃时，**第一步必须读取日志文件**（`<exe>/logs/rambos_*.log`）定位崩溃前最后一条消息；根据日志内容缩小范围后再改代码，不得在未读日志的情况下盲目猜测原因。
@@ -247,25 +247,44 @@ DemuxThread::seek()
 ## Source Layout
 
 ```
-src/
-  framequeue.h              # header-only, bounded blocking queue
-  avsync.h / .cpp           # atomic audio clock, videoDelay()
-  demuxthread.h / .cpp      # av_read_frame loop, dispatches by stream index
-  videodecodethread.h / .cpp
-  audiodecodethread.h / .cpp  # swr_convert → S16 stereo 44100 → QAudioOutput
-  videorenderer.h / .cpp    # QWidget, sws_scale YUV420P→RGB32, QPainter
-  playercontroller.h / .cpp
-  mainwindow.h / .cpp / .ui
-  streamdecoder.h / .cpp    # redecode packets to raw frames for restream
-  encodethread.h / .cpp     # libx264/h264_nvenc encoding thread (reopenCodec on seek)
-  audioencodethread.h / .cpp  # AAC encoding thread (swr + audio_fifo + reopenCodec)
-  mpegtsserver.h / .cpp     # HTTP-MPEG-TS server (muxer + broadcast + late-join)
-  streampipeline.h / .cpp   # owns streaming pipeline lifecycle (StreamDecoder + encodes + MpegTsServer)
+src/                        # 按功能模块分目录；各模块目录都在 include 路径里，#include 不带目录前缀
+  app/                      # 程序入口与组装
+    main.cpp                #   QApplication、Logger、样式表
+    mainwindow.h/.cpp/.ui   #   主窗口：把 player / streaming / editor / merge / filter 接到 UI 上
+  common/                   # 跨模块基础设施，不依赖任何业务模块
+    framequeue.h            #   header-only 有界阻塞队列（线程间唯一通信方式）
+    logger.h/.cpp           #   日志 + 崩溃处理（Windows minidump / POSIX 信号调用栈）
+    qtcompat.h              #   Qt 5 / Qt 6 API 差异封装
+    timeutil.h              #   时间格式化
+    hwaccel.h/.cpp          #   硬解能力探测（D3D11VA / rkmpp）
+  player/                   # 本地播放 / 拉流管线（PlayerController 持有全部组件）
+    playercontroller        #   open/play/pause/stop/seek/setVolume，异步探测
+    demuxthread             #   av_read_frame 循环、按流分发、网络流重连
+    videodecodethread       #   视频解码（硬解失败回退软解）+ FilterGraph
+    audiodecodethread       #   swr_convert → S16 stereo 44100 → 音频输出，更新音频时钟
+    videorenderer           #   QWidget，sws_scale → RGB32，AVSync 控制出帧
+    avsync                  #   原子音频时钟、videoDelay()
+    localrecorder           #   播放 / 拉流中录制（-c copy，seek 后 PTS 连续）
+  filter/                   # 视频滤镜：filtergraph（libavfilter 封装）+ filterpanel(.ui)
+  streaming/                # 推流（StreamController / StreamPipeline 持有全部组件）
+    streamcontroller        #   多路输出生命周期；streamconfigdialog 推流配置对话框
+    streampipeline          #   StreamDecoder + 编码线程 + MpegTsServer 的生命周期
+    streamdecoder           #   重解码为原始帧
+    encodethread            #   libx264 / 硬编（seek 时 reopenCodec）
+    audioencodethread       #   AAC（swr + audio_fifo，seek 时 reopenCodec）
+    muxthread               #   RTMP / SRT 输出（-c copy）
+    mpegtsserver            #   HTTP-MPEG-TS 服务器（muxer + 广播 + late-join）
+    httpflvserver           #   HTTP-FLV 服务器
+  editor/                   # 剪辑：timeline、thumbnailextractor、browseclipper、segmentclipper、exportworker
+  merge/                    # 合并：mergeworker / concatdemuxer / concatfilter（拼接）、audiomixworker（混音）及面板
+  resources/                # resources.qrc、style.qss、icons/、mpegts.min.js
 tests/
   tst_framequeue.cpp
   tst_avsync.cpp
   tst_demuxthread.cpp       # requires tests/data/sample.mp4
 ```
+
+**模块依赖方向**：`app` 依赖所有业务模块，所有模块都可依赖 `common`，`common` 不依赖任何模块；业务模块不能反过来依赖 `app`。现有的跨模块依赖：`editor` / `merge` / `filter`（面板）→ `player`（PlayerController）；`player` → `filter`（VideoDecodeThread 内的 FilterGraph）；`player` → `streaming`（DemuxThread / PlayerController 用 MuxThread 做 restream 分叉）；`streaming` → `player`（StreamController 用 LocalRecorder）。后两条构成 player ↔ streaming 双向依赖，新代码不要再加深。新增文件放进对应模块目录，并同步顶层 `CMakeLists.txt` 和 `RambosPlayer.pro`（新增模块目录时还要加进 `RAMBOS_SRC_MODULES` 和 `.pro` 的 `INCLUDEPATH`）。
 
 Generate the test video once with:
 ```bash

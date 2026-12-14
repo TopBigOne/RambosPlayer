@@ -80,7 +80,7 @@
 
 ## 环境
 
-日常在 Mac 上原生开发运行（Qt 6），同一份代码交叉编译到 RK3588 板子（Qt 5.15）；原有的 Windows 构建（Qt 5.14）保持可用。Qt 5 / Qt 6 的差异集中在 `src/qtcompat.h`。
+日常在 Mac 上原生开发运行（Qt 6），同一份代码交叉编译到 RK3588 板子（Qt 5.15）；原有的 Windows 构建（Qt 5.14）保持可用。Qt 5 / Qt 6 的差异集中在 `src/common/qtcompat.h`。
 
 ### macOS（原生编译运行）
 
@@ -195,22 +195,22 @@ DemuxThread ──→ StreamVideoDecoder ──→ EncodeThread (h264_nvenc, GOP
 
 | 组件 | 文件 | 说明 |
 |------|------|------|
-| `FrameQueue<T>` | `src/framequeue.h` | 线程安全有界阻塞队列，生产者满时阻塞，消费者空时按超时等待，`abort()` 解锁所有等待线程 |
-| `AVSync` | `src/avsync.h/.cpp` | 原子量存储音频时钟 PTS，`videoDelay(pts)` 返回视频帧应等待的毫秒数；落后超过 400 ms 返回 0（丢帧） |
-| `DemuxThread` | `src/demuxthread.h/.cpp` | `av_read_frame` 循环，按流索引将 `AVPacket*` 分发到视频/音频包队列；`probeOpen()` 静态方法可在 worker 线程探测媒体文件/网络流（RTMP/RTSP/HTTP/SRT），网络流读取中断时 `reconnect()` 按 2 秒间隔自动重连并发出 `networkStateChanged`/`statsUpdated` |
-| `VideoDecodeThread` | `src/videodecodethread.h/.cpp` | 消费视频包队列，解码为 `AVFrame*` 推入帧队列 |
-| `AudioDecodeThread` | `src/audiodecodethread.h/.cpp` | 解码 + `swr_convert` 重采样为 S16 立体声 → `QAudioOutput`，同步更新音频时钟 |
-| `VideoRenderer` | `src/videorenderer.h/.cpp` | `QTimer` 1 ms 检查渲染时机，`sws_scale` YUV420P→RGB32，`QPainter` 绘帧 |
-| `PlayerController` | `src/playercontroller.h/.cpp` | 持有并管理所有组件生命周期，对外暴露 open/play/pause/stop/seek/setVolume；`open()` 异步探测（worker 线程 + `onProbeFinished` 回调），完成后发出 `openResult(bool)`，避免网络流握手阻塞 UI |
-| `MainWindow` | `src/mainwindow.h/.cpp` | Qt 主窗口，`QSlider` 进度条 + 音量，播放/暂停按钮，双击全屏，滤镜面板 Dock |
-| `FilterGraph` | `src/filtergraph.h/.cpp` | FFmpeg libavfilter 封装，buffersrc → 滤镜链 → buffersink，支持在线重建 |
-| `FilterPanel` | `src/filterpanel.h/.cpp/.ui` | 滤镜调参面板（QDockWidget），亮度/对比度/饱和度/水印，参数实时生效 |
-| `MuxThread` | `src/muxthread.h/.cpp` | 消费音视频压缩包（`-c copy` 直通），`av_write_frame` 写出；支持 RTMP（FLV）和 SRT（MPEGTS），seek 后 PTS 续接保证单调递增 |
-| `ExportWorker` | `src/exportworker.h/.cpp` | 帧精确重编码导出线程（QThread）；解码源文件 → H.264 + AAC 重编码 → MP4 封装，支持单段/批量导出。CRF 17 / CQP 18 高画质，superfast 预设快速编码。详见 [导出优化分析](docs/design/EXPORT_OPTIMIZATION.md) |
-| `HttpFlvServer` | `src/httpflvserver.h/.cpp` | 内置 HTTP-FLV 流媒体服务器；FFmpeg FLV muxer 通过自定义 avio 将数据广播给所有已连接的浏览器客户端；含音视频 PTS 对齐、关键帧门控、内嵌 flv.js 播放页 |
-| `StreamController` | `src/streamcontroller.h/.cpp` | 管理多路 MuxThread / HttpFlvServer 生命周期；向 DemuxThread 提供 restream 分叉队列入口 |
-| `AudioMixPanel` | `src/audiomixpanel.h/.cpp/.ui` | 音频混合面板（QDockWidget），支持本地音频和实时录音两种模式，区间列表 + 音量联动 Slider（srcVol+mixVol=100%），试播放（双播放器近似同步），WAV 录音写入 |
-| `AudioMixWorker` | `src/audiomixworker.h/.cpp` | 音频混合线程（QThread）；两步执行：①用 amix+adelay avfilter 将各区间音频混入源音频 → 临时 AAC；②`-c:v copy` 直通复制视频流 + 新 AAC 封装 → 输出 MP4 |
+| `FrameQueue<T>` | `src/common/framequeue.h` | 线程安全有界阻塞队列，生产者满时阻塞，消费者空时按超时等待，`abort()` 解锁所有等待线程 |
+| `AVSync` | `src/player/avsync.h/.cpp` | 原子量存储音频时钟 PTS，`videoDelay(pts)` 返回视频帧应等待的毫秒数；落后超过 400 ms 返回 0（丢帧） |
+| `DemuxThread` | `src/player/demuxthread.h/.cpp` | `av_read_frame` 循环，按流索引将 `AVPacket*` 分发到视频/音频包队列；`probeOpen()` 静态方法可在 worker 线程探测媒体文件/网络流（RTMP/RTSP/HTTP/SRT），网络流读取中断时 `reconnect()` 按 2 秒间隔自动重连并发出 `networkStateChanged`/`statsUpdated` |
+| `VideoDecodeThread` | `src/player/videodecodethread.h/.cpp` | 消费视频包队列，解码为 `AVFrame*` 推入帧队列 |
+| `AudioDecodeThread` | `src/player/audiodecodethread.h/.cpp` | 解码 + `swr_convert` 重采样为 S16 立体声 → `QAudioOutput`，同步更新音频时钟 |
+| `VideoRenderer` | `src/player/videorenderer.h/.cpp` | `QTimer` 1 ms 检查渲染时机，`sws_scale` YUV420P→RGB32，`QPainter` 绘帧 |
+| `PlayerController` | `src/player/playercontroller.h/.cpp` | 持有并管理所有组件生命周期，对外暴露 open/play/pause/stop/seek/setVolume；`open()` 异步探测（worker 线程 + `onProbeFinished` 回调），完成后发出 `openResult(bool)`，避免网络流握手阻塞 UI |
+| `MainWindow` | `src/app/mainwindow.h/.cpp` | Qt 主窗口，`QSlider` 进度条 + 音量，播放/暂停按钮，双击全屏，滤镜面板 Dock |
+| `FilterGraph` | `src/filter/filtergraph.h/.cpp` | FFmpeg libavfilter 封装，buffersrc → 滤镜链 → buffersink，支持在线重建 |
+| `FilterPanel` | `src/filter/filterpanel.h/.cpp/.ui` | 滤镜调参面板（QDockWidget），亮度/对比度/饱和度/水印，参数实时生效 |
+| `MuxThread` | `src/streaming/muxthread.h/.cpp` | 消费音视频压缩包（`-c copy` 直通），`av_write_frame` 写出；支持 RTMP（FLV）和 SRT（MPEGTS），seek 后 PTS 续接保证单调递增 |
+| `ExportWorker` | `src/editor/exportworker.h/.cpp` | 帧精确重编码导出线程（QThread）；解码源文件 → H.264 + AAC 重编码 → MP4 封装，支持单段/批量导出。CRF 17 / CQP 18 高画质，superfast 预设快速编码。详见 [导出优化分析](docs/design/EXPORT_OPTIMIZATION.md) |
+| `HttpFlvServer` | `src/streaming/httpflvserver.h/.cpp` | 内置 HTTP-FLV 流媒体服务器；FFmpeg FLV muxer 通过自定义 avio 将数据广播给所有已连接的浏览器客户端；含音视频 PTS 对齐、关键帧门控、内嵌 flv.js 播放页 |
+| `StreamController` | `src/streaming/streamcontroller.h/.cpp` | 管理多路 MuxThread / HttpFlvServer 生命周期；向 DemuxThread 提供 restream 分叉队列入口 |
+| `AudioMixPanel` | `src/merge/audiomixpanel.h/.cpp/.ui` | 音频混合面板（QDockWidget），支持本地音频和实时录音两种模式，区间列表 + 音量联动 Slider（srcVol+mixVol=100%），试播放（双播放器近似同步），WAV 录音写入 |
+| `AudioMixWorker` | `src/merge/audiomixworker.h/.cpp` | 音频混合线程（QThread）；两步执行：①用 amix+adelay avfilter 将各区间音频混入源音频 → 临时 AAC；②`-c:v copy` 直通复制视频流 + 新 AAC 封装 → 输出 MP4 |
 
 ---
 
@@ -218,7 +218,15 @@ DemuxThread ──→ StreamVideoDecoder ──→ EncodeThread (h264_nvenc, GOP
 
 ```
 RambosPlayer/
-├── src/                        # 全部源码（.h / .cpp / .ui）
+├── src/                        # 全部源码（.h / .cpp / .ui），按功能模块分目录
+│   ├── app/                    # 程序入口、主窗口
+│   ├── common/                 # FrameQueue、日志、Qt 5/6 兼容层、硬解探测等基础设施
+│   ├── player/                 # 本地播放 / 拉流管线：解复用 → 解码 → 同步 → 渲染、播放中录制
+│   ├── filter/                 # 视频滤镜
+│   ├── streaming/              # 推流：重解码 → 重编码 → MPEG-TS / FLV / RTMP / SRT
+│   ├── editor/                 # 剪辑：时间轴、缩略图、剪切、导出
+│   ├── merge/                  # 视频拼接、音频混音、音视频混流
+│   └── resources/              # 图标、样式表、mpegts.min.js
 ├── tests/                      # Qt Test 单元测试
 │   ├── tst_framequeue.cpp
 │   ├── tst_avsync.cpp

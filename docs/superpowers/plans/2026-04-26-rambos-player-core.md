@@ -68,7 +68,7 @@ RambosPlayer/
 
 **Files:**
 - Create: `RambosPlayer.pro`
-- Create: `src/main.cpp`
+- Create: `src/app/main.cpp`
 - Create: `tests/tests.pro`
 
 - [x] **Step 1: 创建 qmake 主项目文件**
@@ -88,31 +88,31 @@ LIBS += -L$$VCPKG/lib \
         -lavformat -lavcodec -lavutil \
         -lswresample -lswscale
 
-SOURCES += src/main.cpp \
-           src/mainwindow.cpp \
-           src/playercontroller.cpp \
-           src/demuxthread.cpp \
-           src/videodecodethread.cpp \
-           src/audiodecodethread.cpp \
-           src/videorenderer.cpp \
-           src/avsync.cpp
+SOURCES += src/app/main.cpp \
+           src/app/mainwindow.cpp \
+           src/player/playercontroller.cpp \
+           src/player/demuxthread.cpp \
+           src/player/videodecodethread.cpp \
+           src/player/audiodecodethread.cpp \
+           src/player/videorenderer.cpp \
+           src/player/avsync.cpp
 
-HEADERS += src/mainwindow.h \
-           src/playercontroller.h \
-           src/demuxthread.h \
-           src/videodecodethread.h \
-           src/audiodecodethread.h \
-           src/videorenderer.h \
-           src/framequeue.h \
-           src/avsync.h
+HEADERS += src/app/mainwindow.h \
+           src/player/playercontroller.h \
+           src/player/demuxthread.h \
+           src/player/videodecodethread.h \
+           src/player/audiodecodethread.h \
+           src/player/videorenderer.h \
+           src/common/framequeue.h \
+           src/player/avsync.h
 
-FORMS   += src/mainwindow.ui
+FORMS   += src/app/mainwindow.ui
 ```
 
 - [x] **Step 2: 创建最小 main.cpp**
 
 ```cpp
-// src/main.cpp
+// src/app/main.cpp
 #include <QApplication>
 #include "mainwindow.h"
 
@@ -148,7 +148,7 @@ SOURCES += tst_framequeue.cpp tst_avsync.cpp tst_demuxthread.cpp
 - [x] **Step 5: Commit**
 
 ```bash
-git add RambosPlayer.pro src/main.cpp tests/tests.pro
+git add RambosPlayer.pro src/app/main.cpp tests/tests.pro
 git commit -m "chore: 项目脚手架"
 ```
 
@@ -157,7 +157,7 @@ git commit -m "chore: 项目脚手架"
 ## Task 2: FrameQueue（线程安全帧队列）✅
 
 **Files:**
-- Create: `src/framequeue.h`
+- Create: `src/common/framequeue.h`
 - Create: `tests/tst_framequeue.cpp`
 
 - [x] **Step 1: 写失败测试**
@@ -244,7 +244,7 @@ tests.exe   → 编译错误：'FrameQueue' was not declared
 - [x] **Step 3: 实现 FrameQueue**  ✅ `7 passed, 0 failed, 0 skipped, 252ms`
 
 ```cpp
-// src/framequeue.h
+// src/common/framequeue.h
 #pragma once
 #include <queue>
 #include <QMutex>
@@ -324,7 +324,7 @@ PASS   TstFrameQueue::size_and_clear
 - [x] **Step 5: Commit**
 
 ```bash
-git add src/framequeue.h tests/tst_framequeue.cpp
+git add src/common/framequeue.h tests/tst_framequeue.cpp
 git commit -m "feat: FrameQueue 线程安全队列"
 ```
 
@@ -333,8 +333,8 @@ git commit -m "feat: FrameQueue 线程安全队列"
 ## Task 3: AVSync（音频时钟 + 视频延迟）
 
 **Files:**
-- Create: `src/avsync.h`
-- Create: `src/avsync.cpp`
+- Create: `src/player/avsync.h`
+- Create: `src/player/avsync.cpp`
 - Create: `tests/tst_avsync.cpp`
 
 - [ ] **Step 1: 写失败测试**
@@ -392,7 +392,7 @@ QTEST_MAIN(TstAVSync)
 - [ ] **Step 3: 实现 AVSync**
 
 ```cpp
-// src/avsync.h
+// src/player/avsync.h
 #pragma once
 #include <atomic>
 
@@ -409,7 +409,7 @@ private:
 ```
 
 ```cpp
-// src/avsync.cpp
+// src/player/avsync.cpp
 #include "avsync.h"
 #include <algorithm>
 
@@ -436,7 +436,7 @@ double AVSync::videoDelay(double videoPts) const {
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/avsync.h src/avsync.cpp tests/tst_avsync.cpp
+git add src/player/avsync.h src/player/avsync.cpp tests/tst_avsync.cpp
 git commit -m "feat: AVSync 音频时钟与视频延迟计算"
 ```
 
@@ -445,8 +445,8 @@ git commit -m "feat: AVSync 音频时钟与视频延迟计算"
 ## Task 4: DemuxThread（解复用线程）
 
 **Files:**
-- Create: `src/demuxthread.h`
-- Create: `src/demuxthread.cpp`
+- Create: `src/player/demuxthread.h`
+- Create: `src/player/demuxthread.cpp`
 - Create: `tests/tst_demuxthread.cpp`
 - Require: `tests/data/sample.mp4`（2 秒测试视频，自行准备或用 ffmpeg 生成）
 
@@ -512,7 +512,7 @@ QTEST_MAIN(TstDemuxThread)
 - [ ] **Step 3: 实现 DemuxThread 头文件**
 
 ```cpp
-// src/demuxthread.h
+// src/player/demuxthread.h
 #pragma once
 #include <QThread>
 #include <atomic>
@@ -561,7 +561,7 @@ private:
 - [ ] **Step 4: 实现 DemuxThread 源文件**
 
 ```cpp
-// src/demuxthread.cpp
+// src/player/demuxthread.cpp
 #include "demuxthread.h"
 
 extern "C" {
@@ -638,7 +638,7 @@ void DemuxThread::run() {
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/demuxthread.h src/demuxthread.cpp tests/tst_demuxthread.cpp tests/data/sample.mp4
+git add src/player/demuxthread.h src/player/demuxthread.cpp tests/tst_demuxthread.cpp tests/data/sample.mp4
 git commit -m "feat: DemuxThread 解复用线程"
 ```
 
@@ -647,8 +647,8 @@ git commit -m "feat: DemuxThread 解复用线程"
 ## Task 5: VideoDecodeThread（视频解码线程）
 
 **Files:**
-- Create: `src/videodecodethread.h`
-- Create: `src/videodecodethread.cpp`
+- Create: `src/player/videodecodethread.h`
+- Create: `src/player/videodecodethread.cpp`
 
 此组件依赖真实 FFmpeg 解码，集成测试在 Task 8（PlayerController）中覆盖。
 此处仅做编译验证。
@@ -656,7 +656,7 @@ git commit -m "feat: DemuxThread 解复用线程"
 - [x] **Step 1: 实现头文件**
 
 ```cpp
-// src/videodecodethread.h
+// src/player/videodecodethread.h
 #pragma once
 #include <QThread>
 #include <atomic>
@@ -702,7 +702,7 @@ private:
 - [x] **Step 2: 实现源文件**
 
 ```cpp
-// src/videodecodethread.cpp
+// src/player/videodecodethread.cpp
 #include "videodecodethread.h"
 
 extern "C" {
@@ -764,7 +764,7 @@ void VideoDecodeThread::run() {
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/videodecodethread.h src/videodecodethread.cpp
+git add src/player/videodecodethread.h src/player/videodecodethread.cpp
 git commit -m "feat: VideoDecodeThread 视频解码线程"
 ```
 
@@ -773,13 +773,13 @@ git commit -m "feat: VideoDecodeThread 视频解码线程"
 ## Task 6: AudioDecodeThread（音频解码 + QAudioOutput 推流）
 
 **Files:**
-- Create: `src/audiodecodethread.h`
-- Create: `src/audiodecodethread.cpp`
+- Create: `src/player/audiodecodethread.h`
+- Create: `src/player/audiodecodethread.cpp`
 
 - [x] **Step 1: 实现头文件**
 
 ```cpp
-// src/audiodecodethread.h
+// src/player/audiodecodethread.h
 #pragma once
 #include <QThread>
 #include <QAudioOutput>
@@ -828,7 +828,7 @@ private:
 - [x] **Step 2: 实现源文件**
 
 ```cpp
-// src/audiodecodethread.cpp
+// src/player/audiodecodethread.cpp
 #include "audiodecodethread.h"
 
 extern "C" {
@@ -947,7 +947,7 @@ void AudioDecodeThread::run() {
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/audiodecodethread.h src/audiodecodethread.cpp
+git add src/player/audiodecodethread.h src/player/audiodecodethread.cpp
 git commit -m "feat: AudioDecodeThread 音频解码与 QAudioSink 推流"
 ```
 
@@ -956,13 +956,13 @@ git commit -m "feat: AudioDecodeThread 音频解码与 QAudioSink 推流"
 ## Task 7: VideoRenderer（QPainter 渲染 + 帧定时）
 
 **Files:**
-- Create: `src/videorenderer.h`
-- Create: `src/videorenderer.cpp`
+- Create: `src/player/videorenderer.h`
+- Create: `src/player/videorenderer.cpp`
 
 - [ ] **Step 1: 实现头文件**
 
 ```cpp
-// src/videorenderer.h
+// src/player/videorenderer.h
 #pragma once
 #include <QWidget>
 #include <QImage>
@@ -1008,7 +1008,7 @@ private:
 - [ ] **Step 2: 实现源文件**
 
 ```cpp
-// src/videorenderer.cpp
+// src/player/videorenderer.cpp
 #include "videorenderer.h"
 #include <QPainter>
 #include <QThread>
@@ -1098,7 +1098,7 @@ void VideoRenderer::paintEvent(QPaintEvent*) {
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/videorenderer.h src/videorenderer.cpp
+git add src/player/videorenderer.h src/player/videorenderer.cpp
 git commit -m "feat: VideoRenderer QPainter 帧渲染与音视频同步"
 ```
 
@@ -1107,13 +1107,13 @@ git commit -m "feat: VideoRenderer QPainter 帧渲染与音视频同步"
 ## Task 8: PlayerController（组合所有组件）
 
 **Files:**
-- Create: `src/playercontroller.h`
-- Create: `src/playercontroller.cpp`
+- Create: `src/player/playercontroller.h`
+- Create: `src/player/playercontroller.cpp`
 
 - [ ] **Step 1: 实现头文件**
 
 ```cpp
-// src/playercontroller.h
+// src/player/playercontroller.h
 #pragma once
 #include <QObject>
 #include <atomic>
@@ -1173,7 +1173,7 @@ private:
 - [ ] **Step 2: 实现源文件**
 
 ```cpp
-// src/playercontroller.cpp
+// src/player/playercontroller.cpp
 #include "playercontroller.h"
 #include "videorenderer.h"
 #include <QTimer>
@@ -1283,7 +1283,7 @@ void PlayerController::updatePosition() {
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/playercontroller.h src/playercontroller.cpp
+git add src/player/playercontroller.h src/player/playercontroller.cpp
 git commit -m "feat: PlayerController 组合解复用/解码/渲染组件"
 ```
 
@@ -1292,9 +1292,9 @@ git commit -m "feat: PlayerController 组合解复用/解码/渲染组件"
 ## Task 9: MainWindow UI（进度条 + 音量 + 全屏）
 
 **Files:**
-- Create: `src/mainwindow.h`
-- Create: `src/mainwindow.cpp`
-- Create: `src/mainwindow.ui`
+- Create: `src/app/mainwindow.h`
+- Create: `src/app/mainwindow.cpp`
+- Create: `src/app/mainwindow.ui`
 
 - [ ] **Step 1: 设计 .ui 布局（Qt Designer）**
 
@@ -1319,7 +1319,7 @@ git commit -m "feat: PlayerController 组合解复用/解码/渲染组件"
 - [ ] **Step 2: 实现头文件**
 
 ```cpp
-// src/mainwindow.h
+// src/app/mainwindow.h
 #pragma once
 #include <QMainWindow>
 
@@ -1363,7 +1363,7 @@ private:
 - [ ] **Step 3: 实现源文件**
 
 ```cpp
-// src/mainwindow.cpp
+// src/app/mainwindow.cpp
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "videorenderer.h"
@@ -1468,7 +1468,7 @@ QString MainWindow::formatTime(int64_t ms) {
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/mainwindow.h src/mainwindow.cpp src/mainwindow.ui
+git add src/app/mainwindow.h src/app/mainwindow.cpp src/app/mainwindow.ui
 git commit -m "feat: MainWindow UI 进度条/音量/全屏"
 ```
 

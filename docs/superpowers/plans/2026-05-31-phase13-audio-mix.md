@@ -10,11 +10,11 @@
 
 | 文件 | 操作 | 说明 |
 |------|------|------|
-| `src/audiomixpanel.h/.cpp/.ui` | **新建** | 音频混合主面板（QDockWidget 内容） |
-| `src/audiomixworker.h/.cpp` | **新建** | FFmpeg 混音线程（两步：混音→封装） |
-| `src/timeline.h/.cpp` | 修改 | 新增紫色音频区间行（底部导轨扩展） |
-| `src/mainwindow.ui` | 修改 | 工具菜单增加「音频混合」子菜单 |
-| `src/mainwindow.h/.cpp` | 修改 | 新增 `audioMixDock_` / `audioMixPanel_` 及两个 slot |
+| `src/merge/audiomixpanel.h/.cpp/.ui` | **新建** | 音频混合主面板（QDockWidget 内容） |
+| `src/merge/audiomixworker.h/.cpp` | **新建** | FFmpeg 混音线程（两步：混音→封装） |
+| `src/editor/timeline.h/.cpp` | 修改 | 新增紫色音频区间行（底部导轨扩展） |
+| `src/app/mainwindow.ui` | 修改 | 工具菜单增加「音频混合」子菜单 |
+| `src/app/mainwindow.h/.cpp` | 修改 | 新增 `audioMixDock_` / `audioMixPanel_` 及两个 slot |
 | `CMakeLists.txt` | 修改 | 追加新源文件 |
 | `tests/CMakeLists.txt` | 修复 | 删除失效的 `simplemuxer.cpp` 引用（遗留 bug） |
 

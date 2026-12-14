@@ -330,7 +330,7 @@ TEST run_300ms_bothQueuesHavePackets()  // 两条队列均有包
 
 #### Green 阶段
 
-实现 `src/demuxthread.h/.cpp`，全部测试通过；消费端 `av_packet_free` 验证无泄漏。
+实现 `src/player/demuxthread.h/.cpp`，全部测试通过；消费端 `av_packet_free` 验证无泄漏。
 
 #### Refactor 阶段
 
@@ -355,7 +355,7 @@ TEST size_and_clear                // 工具方法
 
 #### Green 阶段
 
-实现 `src/framequeue.h`，所有测试通过：`7 passed, 0 failed, 0 skipped, 252ms`
+实现 `src/common/framequeue.h`，所有测试通过：`7 passed, 0 failed, 0 skipped, 252ms`
 
 #### Refactor 阶段
 
@@ -419,7 +419,7 @@ A: 说明设计有问题。应简化 API，而非简化测试。复杂的测试�
 A: seek 请求只需传递一个 double，原子量足够。加锁会让 run () 循环在每次 seek 检测时阻塞，引入不必要的延迟；原子量读写是无等待操作。
 
 **Q6: 同一套代码怎么同时支持 Qt 5（板子 5.15、Windows 5.14）和 Qt 6（Mac）？**  
-A: 差异只在少数 API（QtMultimedia 的音频输出 / 录音 / 设备枚举、`QMediaPlayer`、`QTextStream` 编码等），全部收进 `src/qtcompat.h`：用类型别名（`RbAudioSink` 在 Qt 6 是 `QAudioSink`、Qt 5 是 `QAudioOutput`）和小函数屏蔽差异，业务代码不出现 `#if QT_VERSION`。坑点是 Qt 6 的 `QAudioOutput` 和 Qt 5 的同名类完全不同，Qt 6 的 `QMediaPlayer` 不 `setAudioOutput` 就没声音。CMake 用 `Qt${QT_VERSION_MAJOR}::Xxx`，因为 Qt 5.14 不支持无版本号 target。
+A: 差异只在少数 API（QtMultimedia 的音频输出 / 录音 / 设备枚举、`QMediaPlayer`、`QTextStream` 编码等），全部收进 `src/common/qtcompat.h`：用类型别名（`RbAudioSink` 在 Qt 6 是 `QAudioSink`、Qt 5 是 `QAudioOutput`）和小函数屏蔽差异，业务代码不出现 `#if QT_VERSION`。坑点是 Qt 6 的 `QAudioOutput` 和 Qt 5 的同名类完全不同，Qt 6 的 `QMediaPlayer` 不 `setAudioOutput` 就没声音。CMake 用 `Qt${QT_VERSION_MAJOR}::Xxx`，因为 Qt 5.14 不支持无版本号 target。
 
 **Q7: 交叉编译到 RK3588 遇到过哪些问题？**  
 A: ① sysroot glibc 2.38、板子 2.37，用兼容头文件把 `fmod` 绑回旧版本符号、补 `__isoc23_strtol` 等 shim，编完检查没有 `GLIBC_2.38` 符号；② sysroot 自带 FFmpeg 4.4 / OpenSSL 1.1，链接时会抢先，自己的 `-L` 必须排第一；③ rkmpp 不支持 4:4:4 等格式，`avcodec_open2` 失败要回退软解（#053）；④ 板子上崩溃没有调试器，Logger 注册信号处理器写调用栈，再用 addr2line 还原到源码行。
