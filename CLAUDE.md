@@ -257,6 +257,9 @@ src/                        # 按功能模块分目录；各模块目录都在 i
     qtcompat.h              #   Qt 5 / Qt 6 API 差异封装
     timeutil.h              #   时间格式化
     hwaccel.h/.cpp          #   硬解能力探测（D3D11VA / rkmpp）
+  output/                   # 压缩包输出端，只依赖 common；player 和 streaming 共用
+    muxthread               #   RTMP / SRT 输出（-c copy，seek 后 PTS 续接）
+    localrecorder           #   播放 / 拉流中录制（-c copy，seek 后 PTS 连续）
   player/                   # 本地播放 / 拉流管线（PlayerController 持有全部组件）
     playercontroller        #   open/play/pause/stop/seek/setVolume，异步探测
     demuxthread             #   av_read_frame 循环、按流分发、网络流重连
@@ -264,7 +267,6 @@ src/                        # 按功能模块分目录；各模块目录都在 i
     audiodecodethread       #   swr_convert → S16 stereo 44100 → 音频输出，更新音频时钟
     videorenderer           #   QWidget，sws_scale → RGB32，AVSync 控制出帧
     avsync                  #   原子音频时钟、videoDelay()
-    localrecorder           #   播放 / 拉流中录制（-c copy，seek 后 PTS 连续）
   filter/                   # 视频滤镜：filtergraph（libavfilter 封装）+ filterpanel(.ui)
   streaming/                # 推流（StreamController / StreamPipeline 持有全部组件）
     streamcontroller        #   多路输出生命周期；streamconfigdialog 推流配置对话框
@@ -272,7 +274,6 @@ src/                        # 按功能模块分目录；各模块目录都在 i
     streamdecoder           #   重解码为原始帧
     encodethread            #   libx264 / 硬编（seek 时 reopenCodec）
     audioencodethread       #   AAC（swr + audio_fifo，seek 时 reopenCodec）
-    muxthread               #   RTMP / SRT 输出（-c copy）
     mpegtsserver            #   HTTP-MPEG-TS 服务器（muxer + 广播 + late-join）
     httpflvserver           #   HTTP-FLV 服务器
   editor/                   # 剪辑：timeline、thumbnailextractor、browseclipper、segmentclipper、exportworker
@@ -284,7 +285,7 @@ tests/
   tst_demuxthread.cpp       # requires tests/data/sample.mp4
 ```
 
-**模块依赖方向**：`app` 依赖所有业务模块，所有模块都可依赖 `common`，`common` 不依赖任何模块；业务模块不能反过来依赖 `app`。现有的跨模块依赖：`editor` / `merge` / `filter`（面板）→ `player`（PlayerController）；`player` → `filter`（VideoDecodeThread 内的 FilterGraph）；`player` → `streaming`（DemuxThread / PlayerController 用 MuxThread 做 restream 分叉）；`streaming` → `player`（StreamController 用 LocalRecorder）。后两条构成 player ↔ streaming 双向依赖，新代码不要再加深。新增文件放进对应模块目录，并同步顶层 `CMakeLists.txt` 和 `RambosPlayer.pro`（新增模块目录时还要加进 `RAMBOS_SRC_MODULES` 和 `.pro` 的 `INCLUDEPATH`）。
+**模块依赖方向**：`app → {player, streaming, editor, merge, filter} → output → common`。`common` 不依赖任何模块，`output`（MuxThread、LocalRecorder）只依赖 `common`；`player` 和 `streaming` 都通过 `output` 输出，彼此不直接依赖；业务模块不能反过来依赖 `app`。现有的其他跨模块依赖：`editor` / `merge` / `filter`（面板）→ `player`（PlayerController）；`player` → `filter`（VideoDecodeThread 内的 FilterGraph），与 FilterPanel → PlayerController 构成 player ↔ filter 双向依赖，新代码不要再加深。新增文件放进对应模块目录，并同步顶层 `CMakeLists.txt` 和 `RambosPlayer.pro`（新增模块目录时还要加进 `RAMBOS_SRC_MODULES` 和 `.pro` 的 `INCLUDEPATH`）。
 
 Generate the test video once with:
 ```bash

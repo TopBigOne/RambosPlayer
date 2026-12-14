@@ -41,7 +41,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tst_demuxthread.cpp")
     # DemuxThread 加了本地录制后依赖 LocalRecorder
     target_sources(TstDemuxThread PRIVATE
         ${CMAKE_SOURCE_DIR}/src/player/demuxthread.cpp
-        ${CMAKE_SOURCE_DIR}/src/player/localrecorder.cpp
+        ${CMAKE_SOURCE_DIR}/src/output/localrecorder.cpp
     )
 endif()
 
@@ -64,7 +64,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tst_seekrecord.cpp")
     add_qt_test(TstSeekRecord tst_seekrecord.cpp)
     target_sources(TstSeekRecord PRIVATE
         ${CMAKE_SOURCE_DIR}/src/player/demuxthread.cpp
-        ${CMAKE_SOURCE_DIR}/src/player/localrecorder.cpp
+        ${CMAKE_SOURCE_DIR}/src/output/localrecorder.cpp
     )
 endif()
 
@@ -74,7 +74,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tst_hwaccel.cpp")
     # DemuxThread 依赖 LocalRecorder（本地录制），VideoDecodeThread 依赖 FilterGraph（滤镜）
     target_sources(TstHWAccel PRIVATE
         ${CMAKE_SOURCE_DIR}/src/player/demuxthread.cpp
-        ${CMAKE_SOURCE_DIR}/src/player/localrecorder.cpp
+        ${CMAKE_SOURCE_DIR}/src/output/localrecorder.cpp
         ${CMAKE_SOURCE_DIR}/src/player/videodecodethread.cpp
         ${CMAKE_SOURCE_DIR}/src/filter/filtergraph.cpp
         ${CMAKE_SOURCE_DIR}/src/common/hwaccel.cpp

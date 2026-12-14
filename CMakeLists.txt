@@ -76,14 +76,15 @@ endif()
 # 源码按功能模块分目录（说明见 CLAUDE.md「Source Layout」）：
 #   app/       程序入口、主窗口（把各模块组装起来）
 #   common/    跨模块基础设施：FrameQueue、日志、Qt 5/6 兼容层、时间工具、硬解探测
-#   player/    本地播放 / 拉流管线：解复用 → 解码 → 音视频同步 → 渲染，播放中录制
+#   output/    压缩包输出端：MuxThread（RTMP / SRT -c copy 推流）、LocalRecorder（本地录制），player 和 streaming 共用
+#   player/    本地播放 / 拉流管线：解复用 → 解码 → 音视频同步 → 渲染
 #   filter/    视频滤镜：FilterGraph + 滤镜面板
 #   streaming/ 推流：重解码 → 重编码 → MPEG-TS / FLV / RTMP / SRT 输出
 #   editor/    剪辑：时间轴、缩略图、浏览剪切 / 多段剪切、导出
 #   merge/     合并：视频拼接、音频混音、音视频混流及其面板
 #   resources/ qrc 资源：图标、样式表、mpegts.min.js
 # 各模块目录都加进 include 路径，源码里仍写 #include "demuxthread.h"，不用带目录前缀。
-set(RAMBOS_SRC_MODULES app common player filter streaming editor merge)
+set(RAMBOS_SRC_MODULES app common output player filter streaming editor merge)
 set(RAMBOS_INCLUDE_DIRS)
 foreach(_m ${RAMBOS_SRC_MODULES})
     list(APPEND RAMBOS_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/src/${_m}")
@@ -107,7 +108,9 @@ add_executable(RambosPlayer WIN32
     src/player/audiodecodethread.cpp
     src/player/videorenderer.cpp
     src/player/avsync.cpp
-    src/player/localrecorder.cpp
+    # output
+    src/output/muxthread.cpp
+    src/output/localrecorder.cpp
     # filter
     src/filter/filtergraph.cpp
     src/filter/filterpanel.cpp
@@ -118,7 +121,6 @@ add_executable(RambosPlayer WIN32
     src/streaming/streamdecoder.cpp
     src/streaming/encodethread.cpp
     src/streaming/audioencodethread.cpp
-    src/streaming/muxthread.cpp
     src/streaming/mpegtsserver.cpp
     src/streaming/httpflvserver.cpp
     # editor

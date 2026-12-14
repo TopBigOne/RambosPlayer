@@ -213,7 +213,7 @@
 - **现象**：推流含 B 帧的 H.264 视频时，日志持续输出大量 `video PTS non-monotonic` 警告，干扰真实问题排查
 - **根因**：MuxThread 监控 `videoLastOut_`（PTS）的单调性，但 FLV/RTMP 按 DTS 顺序传输包，B 帧的 PTS 天然非单调（如 IBBP 序列 PTS 顺序为 0 3 1 4 2），属正常编码特性，不代表传输异常。真正需要保证单调递增的是 DTS，PTS 非单调对 FLV 容器完全合法
 - **修复**：将检查变量从 PTS（`videoLastOut_` 存 `pkt->pts`）改为 DTS（`videoLastOut_` 存 `pkt->dts`），日志文案同步改为 `video DTS non-monotonic`；仅在 DTS 回跳时才报警，消除 B 帧误报
-- **涉及文件**：`src/streaming/muxthread.cpp`
+- **涉及文件**：`src/output/muxthread.cpp`
 
 ---
 

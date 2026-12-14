@@ -30,7 +30,7 @@ AudioDecodeThread → QAudioOutput（不变）                          ├→ M
 | `src/streaming/audioencodethread.h` | **新建** | AAC 编码线程声明 |
 | `src/streaming/audioencodethread.cpp` | **新建** | SwrContext + AVAudioFifo + AAC 编码 |
 | `src/streaming/encodethread.h/.cpp` | 修改 | 支持多路输出队列（fan-out） |
-| `src/streaming/muxthread.h/.cpp` | 修改 | 音视频双流、SRT 支持、PTS 归零 |
+| `src/output/muxthread.h/.cpp` | 修改 | 音视频双流、SRT 支持、PTS 归零 |
 | `src/streaming/streamcontroller.h/.cpp` | 修改 | 删 CaptureThread，管理多路 MuxThread |
 | `src/app/mainwindow.h/.cpp` | 修改 | 多目标 UI，SRT 端口可配置 |
 | `CMakeLists.txt` | 修改 | 移除 capturethread，加 audioencodethread |
@@ -226,7 +226,7 @@ av_packet_unref(pkt);
 
 ## Task 7 — MuxThread 重构（音视频双流 + SRT + PTS 归零）
 
-**Files:** `src/streaming/muxthread.h/.cpp`
+**Files:** `src/output/muxthread.h/.cpp`
 
 MuxThread 从单视频流升级为音视频双流，同时支持 SRT 协议和 PTS 归零。
 

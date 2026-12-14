@@ -41,7 +41,7 @@ CONFIG(debug, debug|release) {
 QMAKE_PRE_LINK = cmd /c if not exist \"$$shell_path($$DESTDIR)\" mkdir \"$$shell_path($$DESTDIR)\"
 
 # 源码按功能模块分目录（见 CMakeLists.txt 的说明），各模块目录都加进 include 路径，#include 不带目录前缀
-INCLUDEPATH += src/app src/common src/player src/filter src/streaming src/editor src/merge
+INCLUDEPATH += src/app src/common src/output src/player src/filter src/streaming src/editor src/merge
 
 SOURCES += \
     src/app/main.cpp \
@@ -58,10 +58,10 @@ SOURCES += \
     src/filter/filterpanel.cpp \
     src/streaming/encodethread.cpp \
     src/streaming/audioencodethread.cpp \
-    src/streaming/muxthread.cpp \
+    src/output/muxthread.cpp \
     src/streaming/streamcontroller.cpp \
     src/streaming/streamconfigdialog.cpp \
-    src/player/localrecorder.cpp \
+    src/output/localrecorder.cpp \
     src/editor/thumbnailextractor.cpp \
     src/editor/browseclipper.cpp \
     src/editor/segmentclipper.cpp \
@@ -96,10 +96,10 @@ HEADERS += \
     src/filter/filterpanel.h \
     src/streaming/encodethread.h \
     src/streaming/audioencodethread.h \
-    src/streaming/muxthread.h \
+    src/output/muxthread.h \
     src/streaming/streamcontroller.h \
     src/streaming/streamconfigdialog.h \
-    src/player/localrecorder.h \
+    src/output/localrecorder.h \
     src/editor/thumbnailextractor.h \
     src/editor/browseclipper.h \
     src/editor/segmentclipper.h \

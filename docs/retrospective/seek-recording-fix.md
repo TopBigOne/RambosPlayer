@@ -46,7 +46,7 @@ MuxThread 的 PTS 连续性问题同步修复：sentinel 到来时不再归零�
 
 ## 关键改动说明
 
-### 模块一：LocalRecorder（`src/player/localrecorder.h` / `src/player/localrecorder.cpp`）
+### 模块一：LocalRecorder（`src/output/localrecorder.h` / `src/output/localrecorder.cpp`）
 
 **删除的内容**
 
@@ -68,7 +68,7 @@ MuxThread 的 PTS 连续性问题同步修复：sentinel 到来时不再归零�
 
 ---
 
-### 模块二：MuxThread（`src/streaming/muxthread.h` / `src/streaming/muxthread.cpp`）
+### 模块二：MuxThread（`src/output/muxthread.h` / `src/output/muxthread.cpp`）
 
 **PTS 连续性修复**
 

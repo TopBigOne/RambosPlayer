@@ -205,7 +205,7 @@ DemuxThread ──→ StreamVideoDecoder ──→ EncodeThread (h264_nvenc, GOP
 | `MainWindow` | `src/app/mainwindow.h/.cpp` | Qt 主窗口，`QSlider` 进度条 + 音量，播放/暂停按钮，双击全屏，滤镜面板 Dock |
 | `FilterGraph` | `src/filter/filtergraph.h/.cpp` | FFmpeg libavfilter 封装，buffersrc → 滤镜链 → buffersink，支持在线重建 |
 | `FilterPanel` | `src/filter/filterpanel.h/.cpp/.ui` | 滤镜调参面板（QDockWidget），亮度/对比度/饱和度/水印，参数实时生效 |
-| `MuxThread` | `src/streaming/muxthread.h/.cpp` | 消费音视频压缩包（`-c copy` 直通），`av_write_frame` 写出；支持 RTMP（FLV）和 SRT（MPEGTS），seek 后 PTS 续接保证单调递增 |
+| `MuxThread` | `src/output/muxthread.h/.cpp` | 消费音视频压缩包（`-c copy` 直通），`av_write_frame` 写出；支持 RTMP（FLV）和 SRT（MPEGTS），seek 后 PTS 续接保证单调递增 |
 | `ExportWorker` | `src/editor/exportworker.h/.cpp` | 帧精确重编码导出线程（QThread）；解码源文件 → H.264 + AAC 重编码 → MP4 封装，支持单段/批量导出。CRF 17 / CQP 18 高画质，superfast 预设快速编码。详见 [导出优化分析](docs/design/EXPORT_OPTIMIZATION.md) |
 | `HttpFlvServer` | `src/streaming/httpflvserver.h/.cpp` | 内置 HTTP-FLV 流媒体服务器；FFmpeg FLV muxer 通过自定义 avio 将数据广播给所有已连接的浏览器客户端；含音视频 PTS 对齐、关键帧门控、内嵌 flv.js 播放页 |
 | `StreamController` | `src/streaming/streamcontroller.h/.cpp` | 管理多路 MuxThread / HttpFlvServer 生命周期；向 DemuxThread 提供 restream 分叉队列入口 |
@@ -221,7 +221,8 @@ RambosPlayer/
 ├── src/                        # 全部源码（.h / .cpp / .ui），按功能模块分目录
 │   ├── app/                    # 程序入口、主窗口
 │   ├── common/                 # FrameQueue、日志、Qt 5/6 兼容层、硬解探测等基础设施
-│   ├── player/                 # 本地播放 / 拉流管线：解复用 → 解码 → 同步 → 渲染、播放中录制
+│   ├── output/                 # 输出端：MuxThread（RTMP / SRT 推流）、LocalRecorder（本地录制），player 与 streaming 共用
+│   ├── player/                 # 本地播放 / 拉流管线：解复用 → 解码 → 同步 → 渲染
 │   ├── filter/                 # 视频滤镜
 │   ├── streaming/              # 推流：重解码 → 重编码 → MPEG-TS / FLV / RTMP / SRT
 │   ├── editor/                 # 剪辑：时间轴、缩略图、剪切、导出

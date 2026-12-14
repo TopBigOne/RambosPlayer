@@ -549,7 +549,7 @@ MSVC 编译不受影响（所有改动均向后兼容或受 `CMAKE_CROSSCOMPILIN
 - [x] Logger：非 Windows 平台注册致命信号处理器，崩溃时日志末尾写调用栈（板子用 addr2line 还原）
 - [x] 测试：ctest 工作目录统一为项目根（#055）、修复 TstSeekRecord 从未执行的 initTestCase（#054）
 - [x] 文档：`docs/` 按 plan / design / retrospective / interview / guide / diagrams 分类
-- [x] 源码：`src/` 按功能模块分目录（app / common / player / filter / streaming / editor / merge / resources），各模块目录加入 include 路径，`#include` 不变
+- [x] 源码：`src/` 按功能模块分目录（app / common / output / player / filter / streaming / editor / merge / resources），各模块目录加入 include 路径，`#include` 不变；MuxThread、LocalRecorder 抽到 `output/`，消除 player ↔ streaming 双向依赖
 
 **验收：** Mac `cmake --build --preset mac` 编译运行正常、7 个单元测试 6 个通过（TstSeekRecord 断言与 LocalRecorder 设计矛盾，见 #054 待办）；`cmake --build --preset rk3588-mac` 编译通过、板子上测试结果一致、无 `GLIBC_2.38` 符号。
 
