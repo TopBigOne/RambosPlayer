@@ -209,6 +209,53 @@ k     # 当前线程
    - 如果涉及多线程，检查是否有竞态条件
    - 查看日志中多线程的交互顺序
 
+### RK3588 / Linux（正点原子板子）
+
+Linux 下 Logger 只写日志文件，**没有 minidump**（`SetUnhandledExceptionFilter` / `MiniDumpWriteDump` 是 Windows 专用，`#ifdef Q_OS_WIN` 隔离）。板子上的程序由 `scripts/rk3588/run_on_board.sh` 部署在 `/userdata/rambos/`，日志在 `/userdata/rambos/logs/`。
+
+**1. 读日志（必须第一步）**
+
+```bash
+# 列出日志，看最新一份的最后 100 行（板子 adbd 不回传退出码，ls 结果以输出为准）
+adb shell "ls -t /userdata/rambos/logs/"
+adb shell "tail -n 100 \$(ls -t /userdata/rambos/logs/rambos_*.log | head -1)"
+
+# 拉回本机用编辑器看
+adb pull /userdata/rambos/logs/ ./logs-board/
+```
+
+**2. 看退出码判断是怎么死的**
+
+`run_on_board.sh` 是用 `adb shell` 前台运行的，程序退出后在板子上执行 `echo $?` 拿不到（adbd 不回传），可以在板子串口 / `adb shell` 里手动运行：
+
+```bash
+adb shell
+cd /userdata/rambos && XDG_RUNTIME_DIR=/var/run WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland ./RambosPlayer; echo "exit=$?"
+```
+
+| 退出码 | 含义 |
+|---|---|
+| 139 | 段错误（SIGSEGV，空指针 / 野指针 / 越界） |
+| 134 | abort（SIGABRT，assert 失败、`std::terminate`、FFmpeg `av_assert0`） |
+| 143 | 被 kill（SIGTERM，例如重新部署时被替换） |
+
+**3. 需要调用栈时：gdb**
+
+- 宿主机侧：工具链自带 aarch64 的 gdb（`~/rk-toolchain/atk-dlrk3588-toolchain/bin/aarch64-buildroot-linux-gnu-gdb`，x86_64 程序，Mac 上在 rk-dev 里运行：`orb -m rk-dev <路径>`）。程序和 FFmpeg 都是带调试符号编译的（Debug / `--enable-debug=3`）。
+- 板子侧：先确认有没有 gdbserver：`adb shell "which gdbserver gdb"`（2026-12-14 时尚未确认，sysroot 里没有）。有的话：
+  ```bash
+  adb forward tcp:2345 tcp:2345
+  adb shell "cd /userdata/rambos && XDG_RUNTIME_DIR=/var/run WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland gdbserver :2345 ./RambosPlayer"
+  # 另一个终端（Mac 上进 rk-dev）：
+  orb -m rk-dev ~/rk-toolchain/atk-dlrk3588-toolchain/bin/aarch64-buildroot-linux-gnu-gdb \
+      -ex "set sysroot ~/rk-toolchain/atk-dlrk3588-toolchain/aarch64-buildroot-linux-gnu/sysroot" \
+      -ex "set solib-search-path ~/rk-toolchain/ffmpeg-rk7/lib" \
+      -ex "target remote host.orb.internal:2345" build-rk3588/RambosPlayer
+  ```
+  （adb forward 的端口开在 Mac 上，rk-dev 里的 127.0.0.1 是虚拟机自己；OrbStack 里用 `host.orb.internal` 访问 Mac。Linux 主机上直接用 `127.0.0.1:2345`。）
+
+**4. 开启 Trace**：在 adb shell 里手动运行时加 `QT_LOGGING_RULES="rambos.trace=true"`。
+
 ## 日志级别规则
 
 ### 默认规则

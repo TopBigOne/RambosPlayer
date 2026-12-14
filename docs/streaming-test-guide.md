@@ -54,6 +54,22 @@ HTTP-FLV 推流在 seek 后需要等待新段的首个关键帧 + 首帧音频�
 | 快进后声画差 0.5s | audioSegBase 与 videoSegBase 起点不一致（Bug #022） | 已修复，accumPts 补偿 |
 | 防火墙阻止局域网访问 | Windows 入站规则未放行 8080 端口 | 以管理员身份运行，或手动添加规则 |
 
+### 在 RK3588 板子上测试（正点原子 ATK-DLRK3588）
+
+板子上的 RambosPlayer 当服务器，浏览器在 Mac / 手机上打开板子的地址：
+
+1. 部署运行：`scripts/rk3588/run_on_board.sh`（会把 `flv.min.js`、`mpegts.min.js` 一起推到 `/userdata/rambos/`）。
+2. 查板子 IP（不依赖网络，走 adb）：`adb shell "ip -4 addr show wlan0; ip -4 addr show eth0"`，或用 `rk_work/common_shell/get_board_ip.sh`。
+3. 浏览器打开 `http://<板子IP>:8080/player.html`（HTTP-FLV）或 `http://<板子IP>:8090/`（HTTP-MPEG-TS）。程序界面里显示的地址取的是板子的局域网 IP。
+
+| 注意 | 说明 |
+|---|---|
+| 编码器 | 板子上没有 nvenc。编码器选择目前仍是 `h264_nvenc → libx264 → …`，会落到 **libx264（CPU 软编）**；改成优先 `h264_rkmpp` 硬编是 RK3588 适配的下一步 |
+| 防火墙 | Buildroot 系统默认没有防火墙规则；连不上先确认 Mac 和板子在同一网段 |
+| SRS | Mac 上用 OrbStack 自带的 Docker 起：`docker run --rm -p 1935:1935 -p 8085:8080 ossrs/srs:5`（板子推 `rtmp://<Mac IP>/live/livestream`） |
+| SRT | 板子上的 FFmpeg 没编 libsrt，**暂不支持** SRT 推流 / 拉流 |
+| https / rtmps | 支持（FFmpeg 链接了自己编的 OpenSSL 3.5） |
+
 ---
 
 ## 为什么用 SRS，而不是 ffplay listen

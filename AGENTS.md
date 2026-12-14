@@ -4,7 +4,7 @@
 
 ## Project Overview
 
-RambosPlayer 是一个基于 C++17、Qt 5.14.2 和 FFmpeg 4.x 的多线程多媒体处理工具箱。项目目标是覆盖 FFmpeg 全链路实战，包括播放、硬件解码、滤镜、推流、本地录制和无损剪辑。
+RambosPlayer 是一个基于 C++17、Qt 5（Windows 5.14.2 / RK3588 板子 5.15.8）和 FFmpeg 7.x（代码要求 ≥ 5.1）的多线程多媒体处理工具箱，运行在 Windows 桌面和正点原子 RK3588 板子上。项目目标是覆盖 FFmpeg 全链路实战，包括播放、硬件解码、滤镜、推流、本地录制和无损剪辑。
 
 当前仓库已有完整源码、测试、文档和打包脚本，不是空项目。项目历史上使用 Claude Code 开发，`CLAUDE.md` 中的规则仍有参考价值，但其中“no source code exists yet / all phases pending”的项目状态已过期。
 
@@ -19,7 +19,9 @@ RambosPlayer 是一个基于 C++17、Qt 5.14.2 和 FFmpeg 4.x 的多线程多媒
 
 ## Build And Test
 
-项目主要在 Windows + VSCode + CMake Tools 环境下构建。
+项目有两个目标平台：Windows 桌面，以及正点原子 ATK-DLRK3588 板子（RK3588，Linux 5.10 Buildroot，在 Mac 或 x86_64 Linux 主机上交叉编译）。
+
+### Windows（VSCode + CMake Tools）
 
 - Configure：`cmake --preset default`
 - Build Debug：`cmake --build build --config Debug`
@@ -29,9 +31,22 @@ RambosPlayer 是一个基于 C++17、Qt 5.14.2 和 FFmpeg 4.x 的多线程多媒
 关键环境：
 
 - Qt：`E:\Qt\Qt5.14.2\5.14.2\msvc2017_64`
-- FFmpeg：vcpkg toolchain，注意实际路径可能在不同文档中出现 `D:\vcpkg` 或 `E:\vcpkg`，以本机 `CMakePresets.json` 和用户环境为准。
+- FFmpeg：vcpkg toolchain（7.x），注意实际路径可能在不同文档中出现 `D:\vcpkg` 或 `E:\vcpkg`，以本机 `CMakePresets.json` 和用户环境为准。
 - Compiler：MSVC 2017 x64
 - CMake：3.16+
+
+### RK3588 交叉编译（Mac + OrbStack `rk-dev`，或 x86_64 Linux 主机）
+
+- 编 FFmpeg（ffmpeg-rockchip 7.0 + OpenSSL 3 + x264，第一次或换版本时）：`scripts/rk3588/build_ffmpeg_rk.sh`
+- Configure / Build：`cmake --preset rk3588-mac && cmake --build --preset rk3588-mac`（Linux 主机用 `rk3588-linux`），输出 `build-rk3588/`
+- 部署并在板子上运行：`scripts/rk3588/run_on_board.sh`（adb，USB 连接）
+- 单元测试只能在板子上跑：`scripts/rk3588/run_on_board.sh --test all`
+
+关键点（细节见 `CLAUDE.md` 的 RK3588 一节）：
+
+- 工具链文件 `cmake/rk3588-toolchain.cmake`（Mac / Linux 通用），RK3588 专用的编译 / 链接设置在 `cmake/RK3588.cmake`。
+- 板子 glibc 2.37 比 sysroot 旧：编出来的程序和库不能有 `GLIBC_2.38` 符号（`scripts/rk3588/glibc237_*` 已处理）。
+- 代码要求 FFmpeg ≥ 5.1；不要用 sysroot 里自带的 FFmpeg 4.4。
 
 ## Source Layout
 
@@ -56,7 +71,8 @@ RambosPlayer 是一个基于 C++17、Qt 5.14.2 和 FFmpeg 4.x 的多线程多媒
 
 - 开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
 - 程序崩溃时，第一步读取 `<exe>/logs/rambos_*.log`，根据崩溃前最后一条日志缩小范围。
-- 如果同目录存在 `crash_*.dmp`，提示用户用 WinDbg 或 Visual Studio 加载，并匹配 `.pdb` 查看调用栈。
+- Windows：如果同目录存在 `crash_*.dmp`，提示用户用 WinDbg 或 Visual Studio 加载，并匹配 `.pdb` 查看调用栈。
+- RK3588：日志在板子 `/userdata/rambos/logs/`（`adb shell` / `adb pull` 读取），Linux 下没有 minidump；退出码 139 段错误、134 abort、143 被 kill；调用栈用 gdb / gdbserver，见 `docs/LOGGING.md`。
 - 不要在未读日志的情况下直接猜测崩溃原因并改代码。
 
 ## Diagram Rules

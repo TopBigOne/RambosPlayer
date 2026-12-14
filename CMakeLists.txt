@@ -8,8 +8,9 @@ if(MSVC)
     add_compile_options(/utf-8 /FS)
 endif()
 
-# 交叉编译（ARM64）时使用项目自带的 FindFFMPEG.cmake，
-# 因为目标 sysroot 下 FFmpeg 的 pkgconfig prefix 路径在本机不存在
+# 交叉编译（RK3588，preset rk3588-mac / rk3588-linux）时：
+#   - 用项目自带的 cmake/FindFFMPEG.cmake，找 scripts/rk3588/build_ffmpeg_rk.sh 编出的 ffmpeg-rockchip 7.0
+#   - cmake/RK3588.cmake 提供 rambos_apply_rk3588()：glibc 2.37 兼容、板子上的 rpath
 if(CMAKE_CROSSCOMPILING)
     list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 endif()
@@ -20,6 +21,10 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt5 REQUIRED COMPONENTS Core Gui Widgets Multimedia Svg Network)
 find_package(FFMPEG REQUIRED)
+
+if(CMAKE_CROSSCOMPILING)
+    include(RK3588)
+endif()
 
 add_executable(RambosPlayer WIN32
     src/resources.qrc
@@ -80,13 +85,14 @@ if(WIN32)
 endif()
 
 if(CMAKE_CROSSCOMPILING)
-    # FFmpeg(rkmpp) 依赖 librockchip_mpp（来自板卡 sysroot）；
-    # libva* 等 VAAPI 库本机没有，运行时由板卡 rootfs 提供，链接期忽略其未解析符号
-    target_link_directories(RambosPlayer PRIVATE "${SYSROOT_DIR}/usr/lib/aarch64-linux-gnu")
-    target_link_options(RambosPlayer PRIVATE
-        "-Wl,--allow-shlib-undefined"
-        "-Wl,--unresolved-symbols=ignore-in-shared-libs"
-    )
+    rambos_apply_rk3588(RambosPlayer)
+    # 浏览器播放页要用的 js，程序按 applicationDirPath() 找（MpegTsServer / HttpFlvServer），编完拷到程序旁边，
+    # 部署脚本 scripts/rk3588/run_on_board.sh 一起推到板子
+    add_custom_command(TARGET RambosPlayer POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/src/mpegts.min.js"
+            "${CMAKE_SOURCE_DIR}/release/flv.min.js"
+            "$<TARGET_FILE_DIR:RambosPlayer>")
 endif()
 
 enable_testing()

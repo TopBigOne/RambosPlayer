@@ -18,9 +18,35 @@
                 "command": "cmake --build build --config Debug",
                 "problemMatcher": "$msCompile"
             },
-            "linux": {
-                "command": "cmake --build build-arm64",
+            "osx": {
+                "command": "cmake --preset rk3588-mac && cmake --build --preset rk3588-mac",
                 "problemMatcher": "$gcc"
+            },
+            "linux": {
+                "command": "cmake --preset rk3588-linux && cmake --build --preset rk3588-linux",
+                "problemMatcher": "$gcc"
+            }
+        },
+        {
+            "label": "RK3588: Run on board",
+            "detail": "交叉编译 → adb 推到板子 → 在板子屏幕上运行（scripts/rk3588/run_on_board.sh）",
+            "type": "shell",
+            "command": "${workspaceFolder}/scripts/rk3588/run_on_board.sh",
+            "problemMatcher": "$gcc",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            }
+        },
+        {
+            "label": "RK3588: Run all tests on board",
+            "detail": "交叉编译全部单元测试 → adb 推到板子运行",
+            "type": "shell",
+            "command": "${workspaceFolder}/scripts/rk3588/run_on_board.sh --test all",
+            "problemMatcher": "$gcc",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
             }
         }
     ]

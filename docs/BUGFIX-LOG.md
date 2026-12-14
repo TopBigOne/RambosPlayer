@@ -586,3 +586,14 @@
 - **修复**：`probeOpen()`/`reconnect()` 两处都改成 `max_analyze_duration = AV_TIME_BASE`（1 秒，约为本流 2 个 GOP 周期——GOP=8、14.6fps≈547ms 一个周期，留出网络抖动余量），同时设 `probesize = 32KB` 做双重保险。修复后实测：`avformat_find_stream_info` 从 5059/5064ms 降到 22/2ms；一次完整的"最小化 → 触发重连 → 画面恢复"总耗时从 5.6~5.8 秒降到 0.6 秒
 - **涉及文件**：`src/demuxthread.cpp`
 - **教训**：设置成 `0` 这种"看起来像是禁用/无限制"的参数值时，不能假设它一定符合直觉含义，必须拿真实耗时验证。这次和 `#046`（同样涉及 `max_analyze_duration`）其实是同一类错误，只是当时没有对这个具体参数单独加计时日志逐项验证实际效果，问题被掩盖了两轮
+
+---
+
+## #052 — 单元测试的 CMake 依赖过期：4 个测试链接 / 编译失败
+
+- **日期**：2026-12-14
+- **现象**：在 RK3588 交叉编译单元测试时（`main-dev-mac` 分支），`TstDemuxThread`、`TstHWAccel` 链接报 `undefined reference to LocalRecorder::stop()` 等；`TstHWAccel` 还缺 `FilterGraph::*`；`TstThumbnailExtractor` 报 `QImage: No such file or directory`；`TstMergeWorker` 报 `QMediaPlayer` / `audiomixer.h` 找不到。和交叉编译无关，Windows 上编这几个测试同样失败（测试是 `EXCLUDE_FROM_ALL`，平时只编主程序，所以一直没暴露）
+- **根因**：后续功能给被测类加了依赖，但 `tests/CMakeLists.txt` 没跟着更新——`DemuxThread` 加本地录制后依赖 `LocalRecorder`，`VideoDecodeThread` 加滤镜后依赖 `FilterGraph`，`ThumbnailExtractor` 用 `QImage` 要链接 `Qt5::Gui`。`tst_mergeworker.cpp` 引用的 `audiomixer.h` / `simplemuxer.h` 已分别在 `7f81fcc`、`941a06b` 里删除，测试本身过期
+- **修复**：`TstDemuxThread` / `TstHWAccel` 补上 `localrecorder.cpp`（HWAccel 再补 `filtergraph.cpp`），`TstThumbnailExtractor` 链接 `Qt5::Gui`；`TstMergeWorker` 在 `audiomixer.h` 不存在时跳过并打印 CMake 警告，等重写测试。修复后 7 个测试交叉编译通过，`TstFrameQueue` / `TstAVSync` / `TstDemuxThread` 在 rk-dev 里用 qemu-aarch64 运行全部 PASS
+- **涉及文件**：`tests/CMakeLists.txt`
+- **待办**：重写 `tst_mergeworker.cpp`，对齐现在的 `MergeWorker` / `ConcatFilter` / `ConcatDemuxer` 接口

@@ -3,7 +3,12 @@
   "configurePresets": [
     {
       "name": "default",
-      "displayName": "Default Debug (vcpkg + Qt5 MSVC)",
+      "displayName": "Windows Debug (vcpkg + Qt5 MSVC)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "generator": "Visual Studio 15 2017",
       "architecture": {
         "value": "x64",
@@ -16,33 +21,62 @@
       }
     },
     {
-      "name": "arm64",
-      "displayName": "ARM64 cross (aarch64-linux-gnu + ffmpeg_rkmpp)",
+      "name": "rk3588-base",
+      "hidden": true,
       "generator": "Unix Makefiles",
-      "binaryDir": "${sourceDir}/build-arm64",
+      "binaryDir": "${sourceDir}/build-rk3588",
       "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-aarch64-linux-gnu.cmake",
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/rk3588-toolchain.cmake",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "rk3588-mac",
+      "displayName": "RK3588 cross (Mac + OrbStack rk-dev)",
+      "description": "编译器 / moc 等经 ~/rk-toolchain/mac-bin 转发到 OrbStack 的 rk-dev；FFmpeg 用 ~/rk-toolchain/ffmpeg-rk7",
+      "inherits": "rk3588-base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "rk3588-linux",
+      "displayName": "RK3588 cross (x86_64 Linux host)",
+      "description": "工具链 /opt/atk-dlrk3588-toolchain；FFmpeg 用 ~/rk-toolchain/ffmpeg-rk7",
+      "inherits": "rk3588-base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
       }
     }
   ],
   "buildPresets": [
     {
       "name": "debug",
-      "displayName": "Debug",
+      "displayName": "Windows Debug",
       "configurePreset": "default",
       "configuration": "Debug"
     },
     {
       "name": "release",
-      "displayName": "Release",
+      "displayName": "Windows Release",
       "configurePreset": "default",
       "configuration": "Release"
     },
     {
-      "name": "arm64",
-      "displayName": "ARM64 Release",
-      "configurePreset": "arm64"
+      "name": "rk3588-mac",
+      "displayName": "RK3588 (Mac)",
+      "configurePreset": "rk3588-mac",
+      "jobs": 8
+    },
+    {
+      "name": "rk3588-linux",
+      "displayName": "RK3588 (Linux)",
+      "configurePreset": "rk3588-linux",
+      "jobs": 8
     }
   ]
 }

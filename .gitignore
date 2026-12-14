@@ -6,3 +6,17 @@ logs/
 *.pro.user
 release/dist/
 release/*.zip
+
+# RK3588 交叉编译（CMakePresets rk3588-mac / rk3588-linux）
+build-rk3588/
+
+# CLion
+.idea/
+cmake-build-*/
+rk-3588-build-*/
+
+# macOS
+.DS_Store
+
+# Python 缓存（docs 下生成图表的脚本留下的）
+__pycache__/

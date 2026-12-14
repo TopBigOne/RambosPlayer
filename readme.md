@@ -65,7 +65,7 @@
 
 | 功能 | 入口 |
 |------|------|
-| 硬件加速（D3D11VA） | 菜单 → 硬件加速（重新打开文件后生效） |
+| 硬件加速（Windows：D3D11VA；RK3588：RKMPP） | 菜单 → 硬件加速（重新打开文件后生效） |
 | 视频滤镜（亮度/对比度/饱和度/水印） | 菜单 → 滤镜编辑器，实时预览 |
 | 推流播放内容（RTMP / SRT / HTTP-FLV） | 菜单 → 推流，支持多路同时推流；HTTP-FLV 无需外部服务器，局域网浏览器直接打开链接收看 |
 | 视频剪辑（自由剪切） | 菜单 → 剪辑 → 自由剪切（Ctrl+T），拖拽入/出点，Ctrl+E 导出 |
@@ -88,24 +88,35 @@
 | FFmpeg | vcpkg，toolchain `E:\vcpkg\scripts\buildsystems\vcpkg.cmake` |
 | 编译器 | MSVC 2017 x64 |
 
-### ARM64 (RK3588) 交叉编译
+### RK3588 交叉编译（正点原子 ATK-DLRK3588）
+
+在 Mac（经 OrbStack 的 x86_64 虚拟机 `rk-dev`）或 x86_64 Linux 主机上交叉编译，通过 adb 推到板子运行。
 
 | 项目 | 版本 / 路径 |
 |------|-------------|
-| 构建系统 | CMake 3.16+，preset: `arm64`（Unix Makefiles，输出 `build-arm64/`） |
-| 工具链 | `cmake/toolchain-aarch64-linux-gnu.cmake`（`aarch64-linux-gnu-gcc/g++`） |
-| FFmpeg | 板卡 rootfs 拷贝 `~/sysroot/ffmpeg_rkmpp`（rkmpp 硬解），通过 `cmake/FindFFMPEG.cmake` 定位 |
-| 目标板卡 | Firefly ROC-RK3588S-PC（Ubuntu jammy aarch64，Qt 5.15.3） |
+| 目标板卡 | 正点原子 ATK-DLRK3588，Linux 5.10 Buildroot，glibc 2.37，Qt 5.15.8（Wayland / weston） |
+| 工具链 | 正点原子 gcc 10.4；CMake 工具链文件 `cmake/rk3588-toolchain.cmake`（Mac / Linux 通用） |
+| 构建系统 | CMake 3.16+，preset：`rk3588-mac` / `rk3588-linux`（Unix Makefiles，输出 `build-rk3588/`） |
+| FFmpeg | [ffmpeg-rockchip](https://github.com/nyanmisaka/ffmpeg-rockchip) **7.0**：rkmpp 硬解（h264/hevc/vp9/av1…）+ 硬编（h264/hevc）+ RGA 滤镜 + libx264 + OpenSSL 3（https/rtmps），由 `scripts/rk3588/build_ffmpeg_rk.sh` 编到 `~/rk-toolchain/ffmpeg-rk7`；全部依赖均可开源分发（GPL + version3，不需要 nonfree） |
+| 部署 | adb（USB），程序 `/userdata/rambos/`，FFmpeg 库 `/userdata/ffmpeg-rk/lib`（rpath 已写进程序） |
+| 暂不支持 | SRT 推流 / 拉流（FFmpeg 未编 libsrt） |
 
 ```bash
-# 编译（WSL 内，或 VSCode 按 F7）
-cmake --build build-arm64
+# 1. 交叉编译 FFmpeg（第一次，Mac 上约 30 分钟；源码取自 ~/Documents/AV/third_lib 下的 ffmpeg-rockchip / openssl / x264）
+scripts/rk3588/build_ffmpeg_rk.sh
 
-# 部署到板卡（scp 二进制 + 生成 run.sh，设置 LD_LIBRARY_PATH）
-./deploy-arm64.sh
+# 2. 编译 RambosPlayer（Linux 主机用 rk3588-linux）
+cmake --preset rk3588-mac
+cmake --build --preset rk3588-mac
+
+# 3. 推到板子并在屏幕上运行（会顺带推送 FFmpeg 库，没变就跳过）
+scripts/rk3588/run_on_board.sh
+
+# 单元测试只能在板子上跑
+scripts/rk3588/run_on_board.sh --test all
 ```
 
-板卡需预装 `libqt5multimedia5` `libqt5multimedia5-plugins`（apt 安装，版本需与板卡 Qt 主版本一致）。
+板子出厂的 glibc（2.37）比工具链 sysroot（2.38）旧，脚本和 CMake 已做兼容处理（`scripts/rk3588/glibc237_*`），细节见 `CLAUDE.md` 的 RK3588 一节。
 
 ---
 

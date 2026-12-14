@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency streamer built with C++17, Qt 5.14.2, and FFmpeg 4.x. The goal is to learn audio/video sync, hardware decoding, and real-time streaming. The project implements a **dual pipeline**: local playback and HTTP-MPEG-TS push streaming (via StreamPipeline + MpegTsServer to browser mpegts.js).
+RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency streamer built with C++17, Qt 5 (Windows 5.14.2 / RK3588 board 5.15.8), and FFmpeg 7.x (code requires ≥ 5.1 for `AVChannelLayout`; Windows: vcpkg, RK3588: ffmpeg-rockchip 7.0 with rkmpp). It runs on two platforms: Windows desktop and the ATK-DLRK3588 board (Linux 5.10 Buildroot, cross-compiled from Mac or a Linux host). The goal is to learn audio/video sync, hardware decoding, and real-time streaming. The project implements a **dual pipeline**: local playback and HTTP-MPEG-TS push streaming (via StreamPipeline + MpegTsServer to browser mpegts.js).
 
 - Master plan: `docs/DEVPLAN.md`
 - Detailed TDD execution plan (Phase 1–6): `docs/superpowers/plans/2026-04-26-rambos-player-core.md`
@@ -16,9 +16,12 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 - **头文件类注释**：每个类定义前必须有简短的中文注释，说明该类的职责、驱动方式和关键行为（3–5 行）。
 - **头文件私有成员注释**：`private:` 区块中每个成员变量必须有行尾注释，说明其用途。
 - **源文件函数注释**：每个函数定义前必须有一行或多行中文注释，说明该函数的职责与关键行为（非显而易见的逻辑需说明原因）。
-- **新增源文件同步 .pro**：每次新增 `.cpp`、`.h` 或 `.ui` 文件时，必须同步更新 `RambosPlayer.pro` 的 `SOURCES`、`HEADERS` 或 `FORMS` 对应列表，保持 qmake 构建与 CMake 一致。
+- **新增源文件同步 .pro**：每次新增 `.cpp`、`.h` 或 `.ui` 文件时，必须同步更新 `RambosPlayer.pro` 的 `SOURCES`、`HEADERS` 或 `FORMS` 对应列表，保持 qmake 构建与 CMake 一致。（`.pro` 只用于 Windows qmake，RK3588 交叉编译只走 CMake，但两边的文件列表仍要一致。）
+- **平台相关代码**：Windows 专用代码用 `#ifdef Q_OS_WIN` / `_WIN32` 隔离，RK3588（Linux）专用代码用 `#ifndef _WIN32` 或 `Q_OS_LINUX`；改动后两个平台都要能编译。RK3588 上没有 D3D11VA / nvenc，硬解用 `h264_rkmpp` / `hevc_rkmpp`（输出 `AV_PIX_FMT_DRM_PRIME`），硬编用 `h264_rkmpp`。
 - **Bug 修复记录**：开发计划之外发现并修复的问题，修复完成后必须追加到 `docs/BUGFIX-LOG.md`，按已有模板填写日期、现象、根因、修复方案和涉及文件。
-- **崩溃排查**：程序崩溃时，**第一步必须读取日志文件**（`<exe>/logs/rambos_*.log`）定位崩溃前最后一条消息；若同目录存在 `crash_*.dmp`，提示用户用 WinDbg / Visual Studio 加载并附上 `.pdb` 查看调用栈。根据日志内容缩小范围后再改代码，不得在未读日志的情况下盲目猜测原因。
+- **崩溃排查**：程序崩溃时，**第一步必须读取日志文件**（`<exe>/logs/rambos_*.log`）定位崩溃前最后一条消息；根据日志内容缩小范围后再改代码，不得在未读日志的情况下盲目猜测原因。
+  - Windows：若同目录存在 `crash_*.dmp`，提示用户用 WinDbg / Visual Studio 加载并附上 `.pdb` 查看调用栈。
+  - RK3588：日志在板子 `/userdata/rambos/logs/`，用 `adb shell "tail -n 100 /userdata/rambos/logs/rambos_*.log"` 或 `adb pull` 读取；Linux 下没有 minidump，退出码 139 = 段错误、134 = abort、143 = 被 kill。需要调用栈时用板子上的 gdb / gdbserver（`docs/LOGGING.md`「RK3588 / Linux」一节）。
 - **画 HTML/SVG 图表**：生成 SVG 时必须遵守以下规则，否则会反复报错：
   1. **不用 bash heredoc 传 Python 代码**：heredoc 遇到 SVG 特殊字符会直接报错，必须先用 Write 工具将 Python 脚本写入文件，再用 `python xxx.py` 执行。
   2. **SVG 文本节点必须转义**：`&` → `&amp;`，`<` → `&lt;`，`>` → `&gt;`，重点检查代码片段（如 `avio_closep(&pb)`）和泛型类型名（如 `FrameQueue<T>`）。
@@ -47,6 +50,8 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 
 ## Environment
 
+### Windows（桌面开发）
+
 | Item | Value |
 |------|-------|
 | IDE | VSCode + CMake Tools 扩展 |
@@ -54,7 +59,28 @@ RambosPlayer is a multithreaded multimedia player + HTTP-MPEG-TS low-latency str
 | FFmpeg | vcpkg，toolchain `D:\vcpkg\scripts\buildsystems\vcpkg.cmake` |
 | Build system | CMake 3.16+，preset `default`，生成器 Visual Studio 15 2017 x64 |
 
+### RK3588（正点原子 ATK-DLRK3588 板子，交叉编译）
+
+| Item | Value |
+|------|-------|
+| 目标板 | ATK-DLRK3588，Linux 5.10 Buildroot，glibc 2.37，Qt 5.15.8（Wayland/weston），DSI 竖屏 1080×1920 |
+| 编译主机 | Mac（M 系列）+ OrbStack 的 `rk-dev`（x86_64 Ubuntu）；或家里 x86_64 Linux 主机 |
+| 工具链 | 正点原子 gcc 10.4：Mac `~/rk-toolchain/atk-dlrk3588-toolchain`（编译器 / moc 等经 `~/rk-toolchain/mac-bin/` 转发到 rk-dev），Linux `/opt/atk-dlrk3588-toolchain` |
+| CMake 工具链文件 | `cmake/rk3588-toolchain.cmake`（preset `rk3588-mac` / `rk3588-linux`，输出 `build-rk3588/`） |
+| FFmpeg | ffmpeg-rockchip **7.0**（rkmpp 硬编解码 + rkrga + x264 + OpenSSL 3），`scripts/rk3588/build_ffmpeg_rk.sh` 编到 `~/rk-toolchain/ffmpeg-rk7`；源码在 `~/Documents/AV/third_lib/`（ffmpeg-rockchip、openssl、x264） |
+| 板子上的目录 | 程序 `/userdata/rambos/`，FFmpeg 库 `/userdata/ffmpeg-rk/lib`，新版 MPP `/userdata/mpp_build/lib`（rpath 已写进程序） |
+| 连接方式 | adb（OTG 口 USB 线），不需要板子 IP；同时插着手机时用 `ADB_SERIAL=板子序列号` |
+
+**RK3588 交叉编译的坑（已在脚本 / CMake 里处理，改动相关文件时别弄丢）：**
+- 板子 glibc 2.37、sysroot 2.38：`scripts/rk3588/glibc237_compat.h`（fmod 绑回 GLIBC_2.17）+ `glibc237_isoc23_shim.c`（补 `__isoc23_strtol` 等）。编完必须确认没有 `GLIBC_2.38` 符号。
+- sysroot 里自带 FFmpeg 4.4、x264 161、OpenSSL 1.1.1，链接时会抢在自己编的版本前面 → 自己的 `-L` 必须排第一。
+- 工具链 `bin/` 里有一堆 Buildroot 主机工具（perl 等），只能追加在 PATH 末尾。
+- Mac 的 `~/.zshrc` 设了 `LDFLAGS`（Mac 版 Qt6），工具链文件里已清掉主机的 `CFLAGS/LDFLAGS` 等环境变量。
+- `/opt/homebrew` 在 rk-dev 里只能经 `/mnt/mac/opt/homebrew` 访问，`mac-bin/rk-tool-wrapper` 会转换参数里的这个路径。
+
 ## Build & Test Commands
+
+### Windows
 
 ```powershell
 # Configure（首次或 CMakeLists.txt 修改后）
@@ -77,9 +103,33 @@ To run a single test:
 .\build\Debug\TstDemuxThread.exe
 ```
 
-## Packaging
+### RK3588（Mac 或 Linux 主机上执行）
 
-打包脚本位于 `release/package.ps1`，在 Release 编译完成后运行：
+```bash
+# 第一次（或改了 FFmpeg / OpenSSL / x264 版本）：交叉编译 FFmpeg，Mac 上约 30 分钟，已编好的部分会跳过；CLEAN=1 全部重编
+scripts/rk3588/build_ffmpeg_rk.sh
+
+# Configure + Build（Mac 用 rk3588-mac，Linux 主机用 rk3588-linux）
+cmake --preset rk3588-mac
+cmake --build --preset rk3588-mac
+
+# 编译 → adb 推到板子（含 FFmpeg 库，没变就跳过）→ 在板子屏幕上运行
+scripts/rk3588/run_on_board.sh [程序参数]
+scripts/rk3588/run_on_board.sh --deploy-only      # 只推送不运行
+
+# 单元测试：测试程序是 aarch64 的，只能在板子上跑（ctest 在本机跑不了）
+scripts/rk3588/run_on_board.sh --test TstFrameQueue
+scripts/rk3588/run_on_board.sh --test all
+
+# 板子没连时：不碰硬件的测试可以在 rk-dev 里用 qemu-aarch64 跑（rkmpp / 显示 / 声音相关的只能上板）
+# 注意 rk-dev 里 $HOME 是 /home/dev，不是 /Users/dev，路径要写全
+orb -m rk-dev qemu-aarch64-static -L /Users/dev/rk-toolchain/atk-dlrk3588-toolchain/aarch64-buildroot-linux-gnu/sysroot \
+    -E LD_LIBRARY_PATH=/Users/dev/rk-toolchain/ffmpeg-rk7/lib -E QT_QPA_PLATFORM=offscreen build-rk3588/tests/TstFrameQueue
+```
+
+## Packaging（Windows）
+
+打包脚本位于 `release/package.ps1`，在 Release 编译完成后运行（只适用于 Windows；RK3588 用 `scripts/rk3588/run_on_board.sh --deploy-only` 部署）：
 
 ```powershell
 cd release
